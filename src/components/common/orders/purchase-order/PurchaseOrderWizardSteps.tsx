@@ -13,10 +13,13 @@ export interface PurchaseLine {
   quantity_ordered: string;
   unit_cost: string;
   shipping_cost: string;
+  gst_percent: string;
 }
 
 const inputClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm font-normal outline-none focus:ring-2 focus:ring-ring";
-const GST_MULTIPLIER = 1.11;
+export const emptyPurchaseLine: PurchaseLine = {
+  product_id: "", quantity_ordered: "1", unit_cost: "", shipping_cost: "0", gst_percent: "11",
+};
 
 interface SupplierStepData {
   supplierId: string;
@@ -94,7 +97,6 @@ interface ItemsStepData {
   existingCategories: string[];
   showProductForm: boolean;
   creatingProduct: boolean;
-  fxRate: number | null;
 }
 
 interface ItemsStepActions {
@@ -120,11 +122,10 @@ export function ItemsAndLinksStep({ data, actions }: { data: ItemsStepData; acti
 
   return (
     <section className="space-y-4 rounded-xl border border-[#f2e7eb] bg-[#fff9fa] p-4 sm:p-5" aria-label="Sales orders and purchase order items">
-      <StepHeading title="Connect demand and add products" description="Link relevant Sales Orders, then enter each product’s quantity and costs in SGD." />
+      <StepHeading title="Connect demand and add products" />
       <section className="space-y-3 rounded-lg border border-border bg-white p-4" aria-labelledby="linked-orders-heading">
         <div>
           <h3 id="linked-orders-heading" className="text-sm font-semibold">Linked Sales Orders <span className="font-normal text-muted-foreground">(optional)</span></h3>
-          <p className="mt-1 text-xs text-muted-foreground">Linking an order does not change your PO item quantities. Add or adjust items below.</p>
         </div>
         {linkedOrders.length > 0 && <div className="flex flex-wrap gap-2">{linkedOrders.map((saleOrder) => (
           <span key={saleOrder.id} className="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
@@ -149,14 +150,13 @@ export function ItemsAndLinksStep({ data, actions }: { data: ItemsStepData; acti
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 id="po-items-heading" className="text-sm font-semibold">Purchase order items</h3>
-            <p className="mt-1 text-xs text-muted-foreground">Enter shipping for each product so its landed cost is calculated separately.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => actions.setShowProductForm((current) => !current)} aria-expanded={data.showProductForm} className="inline-flex min-h-9 items-center gap-2 rounded-md border border-border bg-white px-3 text-sm font-medium text-foreground hover:bg-muted">
               <PackagePlus aria-hidden="true" className="size-4 text-primary" />
               {data.showProductForm ? "Close product form" : "Create product"}
             </button>
-            <button type="button" onClick={() => actions.setLines((current) => [...current, { product_id: "", quantity_ordered: "1", unit_cost: "", shipping_cost: "0" }])} className="inline-flex min-h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-semibold text-primary-foreground hover:bg-[#ea580c]">
+            <button type="button" onClick={() => actions.setLines((current) => [...current, { ...emptyPurchaseLine }])} className="inline-flex min-h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-semibold text-primary-foreground hover:bg-[#ea580c]">
               <Plus aria-hidden="true" className="size-4" />
               Add line item
             </button>
@@ -164,7 +164,7 @@ export function ItemsAndLinksStep({ data, actions }: { data: ItemsStepData; acti
         </div>
         {data.showProductForm && <NewProductForm data={data} actions={actions} />}
         <div className="space-y-2">
-          {data.lines.map((line, index) => <PurchaseLineEditor key={index} index={index} line={line} products={data.products} fxRate={data.fxRate} canRemove={data.lines.length > 1} onChange={actions.updateLine} onRemove={() => actions.setLines((current) => current.length > 1 ? current.filter((_, itemIndex) => itemIndex !== index) : current)} />)}
+          {data.lines.map((line, index) => <PurchaseLineEditor key={index} index={index} line={line} products={data.products} canRemove={data.lines.length > 1} onChange={actions.updateLine} onRemove={() => actions.setLines((current) => current.length > 1 ? current.filter((_, itemIndex) => itemIndex !== index) : current)} />)}
         </div>
       </section>
     </section>
@@ -197,27 +197,21 @@ function NewProductForm({ data, actions }: { data: ItemsStepData; actions: Items
   );
 }
 
-function PurchaseLineEditor({ index, line, products, fxRate, canRemove, onChange, onRemove }: {
+function PurchaseLineEditor({ index, line, products, canRemove, onChange, onRemove }: {
   index: number;
   line: PurchaseLine;
   products: Product[];
-  fxRate: number | null;
   canRemove: boolean;
   onChange: (index: number, changes: Partial<PurchaseLine>) => void;
   onRemove: () => void;
 }) {
-  const selectedProduct = products.find((product) => product.id === line.product_id);
-  const quantity = Number(line.quantity_ordered) || 1;
-  const unitCost = Number(line.unit_cost) || 0;
-  const shippingCost = Number(line.shipping_cost) || 0;
-  const landedUnitCost = unitCost + shippingCost / quantity;
-  const landedTotal = quantity * unitCost + shippingCost;
   const productId = `po-line-${index + 1}-product`;
   const quantityId = `po-line-${index + 1}-quantity`;
   const costId = `po-line-${index + 1}-unit-cost`;
+  const gstId = `po-line-${index + 1}-gst`;
 
   return (
-    <div className="grid gap-3 rounded-lg border border-border bg-white p-3 sm:grid-cols-[minmax(0,1fr)_5rem_7rem_7rem_auto] sm:items-end">
+    <div className="grid gap-3 rounded-lg border border-border bg-white p-3 sm:grid-cols-[minmax(0,1fr)_4.5rem_7rem_7rem_5rem_auto] sm:items-end">
       <Field label={`Product ${index + 1}`} htmlFor={productId}>
         <Select id={productId} searchable required value={line.product_id} onChange={(event) => onChange(index, { product_id: event.target.value })} className={inputClass}>
           <option value="">Select product</option>
@@ -233,14 +227,16 @@ function PurchaseLineEditor({ index, line, products, fxRate, canRemove, onChange
           <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-muted-foreground">SGD</span>
         </span>
       </Field>
-      <Field htmlFor={`po-line-${index + 1}-shipping`} label="Shipping (SGD)">
+      <Field htmlFor={`po-line-${index + 1}-shipping`} label="Freight (SGD)">
         <Input id={`po-line-${index + 1}-shipping`} type="number" min="0" step="0.01" value={line.shipping_cost} onChange={(event) => onChange(index, { shipping_cost: event.target.value })} className={inputClass} placeholder="0.00" />
+      </Field>
+      <Field htmlFor={gstId} label="GST (%)">
+        <Input id={gstId} type="number" min="0" max="100" step="0.01" required value={line.gst_percent} onChange={(event) => onChange(index, { gst_percent: event.target.value })} className={inputClass} />
       </Field>
       <button type="button" onClick={onRemove} disabled={!canRemove} aria-label={`Remove item ${index + 1}`} className="inline-flex min-h-9 items-center justify-center gap-1 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 sm:mb-0.5">
         <Trash2 aria-hidden="true" className="size-4" />
         <span className="sm:sr-only">Remove</span>
       </button>
-      {selectedProduct && <p className="text-xs text-muted-foreground sm:col-span-5">Landed unit cost: SGD {landedUnitCost.toFixed(2)} (unit cost + shipping ÷ quantity) · Line total: SGD {landedTotal.toFixed(2)}{fxRate ? ` · Approx. AUD ${(landedUnitCost * fxRate).toFixed(2)} per unit / ${(landedTotal * fxRate).toFixed(2)} total` : ""}</p>}
     </div>
   );
 }
@@ -261,17 +257,27 @@ interface ReviewStepActions {
 }
 
 export function ReviewAndCostsStep({ data, actions }: { data: ReviewStepData; actions: ReviewStepActions }) {
-  const itemsSgd = data.lines.reduce((sum, line) => sum + Number(line.quantity_ordered) * Number(line.unit_cost), 0);
-  const freightSgd = data.lines.reduce((sum, line) => sum + (Number(line.shipping_cost) || 0), 0);
+  const lines = data.lines.map((line) => {
+    const quantity = Number(line.quantity_ordered);
+    const unitCost = Number(line.unit_cost);
+    const freight = Number(line.shipping_cost);
+    const gstPercent = Number(line.gst_percent);
+    const subtotal = quantity * unitCost;
+    const gst = (subtotal + freight) * gstPercent / 100;
+    return { productId: line.product_id, quantity, unitCost, freight, gstPercent, subtotal, gst };
+  });
+  const itemsSgd = lines.reduce((sum, line) => sum + line.subtotal, 0);
+  const freightSgd = lines.reduce((sum, line) => sum + line.freight, 0);
+  const gstSgd = lines.reduce((sum, line) => sum + line.gst, 0);
 
   return (
     <div>
       <section className="space-y-4 rounded-lg border border-[#dfe6ef] bg-[#f4f7fb] p-3 sm:p-4" aria-label="Purchase order review">
-        <StepHeading title="Review before creating" description="Check each product’s landed cost and add any receiving notes." />
-        <div className="grid items-stretch gap-4 lg:grid-cols-[minmax(0,1fr)_19rem]">
+        <StepHeading title="Review before creating" />
+        <div className="grid items-stretch gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
           <div className="space-y-4">
             <OrderOverview data={data} />
-            <LineItemSummary data={data} />
+            <LineItemSummary lines={lines} products={data.products} />
           </div>
           <aside className="flex h-full flex-col gap-4">
             <details className="group rounded-lg border border-[#dfe6ef] bg-white">
@@ -283,11 +289,10 @@ export function ReviewAndCostsStep({ data, actions }: { data: ReviewStepData; ac
               </div>
             </details>
             <div className="mt-auto pt-1">
-              <CostSummary itemsSgd={itemsSgd} freightSgd={freightSgd} fxRate={data.fxRate} />
+              <CostSummary itemsSgd={itemsSgd} freightSgd={freightSgd} gstSgd={gstSgd} fxRate={data.fxRate} />
             </div>
           </aside>
         </div>
-        <p className="px-1 text-xs text-muted-foreground">This action creates a draft purchase order. You can confirm it from the order details when it is ready.</p>
       </section>
     </div>
   );
@@ -314,27 +319,38 @@ function ReviewDatum({ label, value, capitalize = false }: { label: string; valu
   return <div className="min-w-0"><dt className="text-xs uppercase tracking-wide text-muted-foreground">{label}</dt><dd className={`mt-1 break-words text-sm font-medium ${capitalize ? "capitalize" : ""}`}>{value}</dd></div>;
 }
 
-function LineItemSummary({ data }: { data: ReviewStepData }) {
+interface ReviewLine {
+  productId: string;
+  quantity: number;
+  unitCost: number;
+  freight: number;
+  gstPercent: number;
+  subtotal: number;
+  gst: number;
+}
+
+function LineItemSummary({ lines, products }: { lines: ReviewLine[]; products: Product[] }) {
+  const columns = "grid grid-cols-[minmax(0,1fr)_2rem_4rem_3.5rem_4.5rem_5rem_5rem] gap-2 px-3";
+  const gstRates = new Set(lines.map((line) => line.gstPercent));
+  const gstHeading = gstRates.size > 1 ? "GST (varies)" : lines.length ? `GST (${lines[0].gstPercent}%)` : "GST";
   return (
     <section className="overflow-hidden rounded-lg border border-[#dfe6ef] bg-white" aria-labelledby="po-review-items-heading">
-      <h3 id="po-review-items-heading" className="flex items-center gap-2 border-b border-[#dfe6ef] bg-[#f5f8fc] px-4 py-3 text-xs font-semibold uppercase tracking-wide"><span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />Line items configured ({data.lines.length})</h3>
+      <h3 id="po-review-items-heading" className="flex items-center gap-2 border-b border-[#dfe6ef] bg-[#f5f8fc] px-4 py-3 text-xs font-semibold uppercase tracking-wide"><span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />Line items configured ({lines.length})</h3>
       <div className="overflow-x-auto">
-      <div className="grid min-w-[620px] grid-cols-[minmax(0,1fr)_3rem_5rem_5rem_6rem_6rem] gap-2 border-b border-[#e7edf4] px-4 py-2 text-xs font-medium text-muted-foreground">
-          <span>Product item</span><span className="text-right">Qty</span><span className="text-right">Unit (SGD)</span><span className="text-right">Ship</span><span className="text-right">Landed/unit</span><span className="text-right">Total (SGD)</span>
-        </div>
-        <div className="min-w-[620px] divide-y divide-[#e7edf4]">
-          {data.lines.map((line, index) => {
-            const product = data.products.find((item) => item.id === line.product_id);
-            const quantity = Number(line.quantity_ordered);
-            const unitCost = Number(line.unit_cost);
-            const freight = Number(line.shipping_cost) || 0;
-            const landedTotal = (quantity * unitCost + freight) * GST_MULTIPLIER;
-            return <div key={`${line.product_id}-${index}`} className="grid grid-cols-[minmax(0,1fr)_3rem_5rem_5rem_6rem_6rem] items-center gap-2 px-4 py-3 text-sm">
+        <div className="min-w-[520px] divide-y divide-[#e7edf4]">
+          <div className={`${columns} py-2 text-xs font-medium text-muted-foreground`}>
+            <span>Product item</span><span className="text-right">Qty</span><span className="text-right">Unit (SGD)</span><span className="text-right">Freight</span><span className="text-right">{gstHeading}</span><span className="text-right">Landed/unit</span><span className="text-right">Total (SGD)</span>
+          </div>
+          {lines.map(({ productId, quantity, unitCost, freight, gst, gstPercent, subtotal }, index) => {
+            const product = products.find((item) => item.id === productId);
+            const landedTotal = subtotal + freight + gst;
+            return <div key={`${productId}-${index}`} className={`${columns} items-center py-3 text-sm`}>
               <span className="min-w-0 truncate font-medium">{product?.name ?? "Unknown product"}</span>
-              <span className="text-right tabular-nums">{line.quantity_ordered}</span>
+              <span className="text-right tabular-nums">{quantity}</span>
               <span className="text-right tabular-nums">{unitCost.toFixed(2)}</span>
               <span className="text-right tabular-nums">{freight.toFixed(2)}</span>
-              <span className="text-right tabular-nums">{(landedTotal / quantity).toFixed(2)}</span>
+              <span className="text-right tabular-nums" title={gstRates.size > 1 ? `${gstPercent}% GST` : undefined}>{gst.toFixed(2)}</span>
+              <span className="text-right tabular-nums">{quantity > 0 ? (landedTotal / quantity).toFixed(2) : "—"}</span>
               <span className="text-right font-semibold tabular-nums">{landedTotal.toFixed(2)}</span>
             </div>;
           })}
@@ -344,36 +360,33 @@ function LineItemSummary({ data }: { data: ReviewStepData }) {
   );
 }
 
-function CostSummary({ itemsSgd, freightSgd, fxRate }: { itemsSgd: number; freightSgd: number; fxRate: number | null }) {
+function CostSummary({ itemsSgd, freightSgd, gstSgd, fxRate }: { itemsSgd: number; freightSgd: number; gstSgd: number; fxRate: number | null }) {
   const currency = fxRate ? "AUD" : "SGD";
   const multiplier = fxRate ?? 1;
-  const subtotalSgd = itemsSgd + freightSgd;
-  const totalSgd = subtotalSgd * GST_MULTIPLIER;
+  const totalSgd = itemsSgd + freightSgd + gstSgd;
   const rows = [
     { label: "Items subtotal", value: itemsSgd },
     { label: "Freight", value: freightSgd },
-    { label: "GST (11%)", value: totalSgd - subtotalSgd },
+    { label: "GST", value: gstSgd },
   ];
   return (
     <section className="overflow-hidden rounded-lg border border-[#dfe6ef] bg-white" aria-label="Purchase order cost summary">
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#dfe6ef] bg-[#f5f8fc] px-4 py-3">
-        <div><h3 className="text-xs font-semibold uppercase tracking-wide">Cost summary</h3><p className="mt-1 text-xs text-muted-foreground">All costs entered in SGD</p></div>
+        <h3 className="text-xs font-semibold uppercase tracking-wide">Cost summary</h3>
         {fxRate && <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700">1 SGD = {fxRate.toFixed(4)} AUD</span>}
-        <p className="w-full text-xs text-muted-foreground">GST is applied automatically to items and freight (×{GST_MULTIPLIER}).</p>
       </div>
       <dl className="space-y-2 px-4 py-4 text-sm">
         {rows.map((row) => <div key={row.label} className="flex justify-between gap-3"><dt className="text-muted-foreground">{row.label} ({currency})</dt><dd className="tabular-nums">{currency} {(row.value * multiplier).toFixed(2)}</dd></div>)}
         <div className="-mx-4 mt-3 border-t border-[#eee4da] bg-[#fff8f1] px-4 py-4">
-          <div className="flex items-baseline justify-between gap-3 font-semibold"><dt className="text-xs uppercase tracking-wide text-[#7c4a27]">Total landed cost ({currency})</dt><dd className="text-lg tabular-nums text-primary">{currency} {(totalSgd * multiplier).toFixed(2)}</dd></div>
-          {fxRate && <p className="mt-1 text-right text-xs text-muted-foreground">Equivalent to SGD {totalSgd.toFixed(2)}</p>}
+          <div className="flex items-baseline justify-between gap-3 font-semibold"><dt className="text-xs uppercase tracking-wide text-[#7c4a27]">Total Landed Cost ({currency})</dt><dd className="shrink-0 text-lg tabular-nums text-primary">{(totalSgd * multiplier).toFixed(2)}</dd></div>
         </div>
       </dl>
     </section>
   );
 }
 
-function StepHeading({ title, description }: { title: string; description: string }) {
-  return <div><h2 className="text-base font-semibold tracking-tight">{title}</h2><p className="mt-1 text-sm text-muted-foreground">{description}</p></div>;
+function StepHeading({ title, description }: { title: string; description?: string }) {
+  return <div><h2 className="text-base font-semibold tracking-tight">{title}</h2>{description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}</div>;
 }
 
 function Field({ label, htmlFor, children }: { label: string; htmlFor: string; children: ReactNode }) {

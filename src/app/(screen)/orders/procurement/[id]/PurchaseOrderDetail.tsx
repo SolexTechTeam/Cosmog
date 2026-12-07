@@ -236,6 +236,7 @@ export default function PurchaseOrderDetail({ purchaseOrderId }: PurchaseOrderDe
   const items = purchaseOrder.items ?? [];
   const hasForeignSourceCost = items.some((item) => (item.source_currency ?? "AUD") !== "AUD");
   const totalCost = purchaseOrder.order_total;
+  const landedCostIncludesGst = (purchaseOrder.landed_cost_multiplier ?? 1) > 1;
   const itemSubtotal = items.reduce((total, item) => total + item.quantity_ordered * item.unit_cost, 0);
   const shippingTotal = items.reduce((total, item) => total + (item.shipping_cost ?? 0), purchaseOrder.shipping_cost ?? 0);
   const totalReceived = items.reduce((total, item) => total + item.quantity_received, 0);
@@ -350,7 +351,7 @@ export default function PurchaseOrderDetail({ purchaseOrderId }: PurchaseOrderDe
                     <th className="px-4 py-2 text-right font-medium">Ordered</th>
                     <th className="px-4 py-2 text-right font-medium">Received</th>
                     {hasForeignSourceCost && <th className="px-4 py-2 text-right font-medium">Source Cost</th>}
-                    <th className="px-4 py-2 text-right font-medium">Landed Unit Cost (AUD)</th>
+                    <th className="px-4 py-2 text-right font-medium">Landed Unit Cost (AUD){landedCostIncludesGst && <span className="block text-xs font-normal">Incl. GST</span>}</th>
                     <th className="px-4 py-2 text-right font-medium">Shipping (AUD)</th>
                     <th className="px-4 py-2 text-right font-medium">Line Total</th>
                   </tr>
@@ -382,7 +383,7 @@ export default function PurchaseOrderDetail({ purchaseOrderId }: PurchaseOrderDe
                 <div className="flex justify-between"><dt className="text-xs text-muted-foreground">Items subtotal</dt><dd className="tabular-nums font-medium">${fixed(itemSubtotal)}</dd></div>
                 <div className="flex justify-between"><dt className="text-xs text-muted-foreground">Freight</dt><dd className="tabular-nums">${fixed(shippingTotal)}</dd></div>
                 <div className="flex justify-between border-t border-border pt-1.5 mt-1.5">
-                  <dt className="text-xs font-bold text-foreground">Total</dt>
+                  <dt className="text-xs font-bold text-foreground">{landedCostIncludesGst ? "Total before GST" : "Total"}</dt>
                   <dd className="tabular-nums text-base font-bold text-primary">${fixed(totalCost)}</dd>
                 </div>
               </dl>
@@ -436,7 +437,7 @@ export default function PurchaseOrderDetail({ purchaseOrderId }: PurchaseOrderDe
               <div><p className="text-xs text-muted-foreground">Received Date</p><p className="text-sm font-medium tabular-nums">{purchaseOrder.received_date || "—"}</p></div>
               <div><p className="text-xs text-muted-foreground">Tracking Reference</p><p className="text-sm font-medium">{purchaseOrder.tracking_reference || "—"}</p></div>
               <div><p className="text-xs text-muted-foreground">Freight Cost</p><p className="text-sm font-medium tabular-nums">{fmt(shippingTotal)}</p></div>
-              <div><p className="text-xs text-muted-foreground">Total Cost</p><p className="text-sm font-bold tabular-nums text-primary">{fmt(totalCost)}</p></div>
+              <div><p className="text-xs text-muted-foreground">{landedCostIncludesGst ? "Total before GST" : "Total Cost"}</p><p className="text-sm font-bold tabular-nums text-primary">{fmt(totalCost)}</p></div>
               <div><p className="text-xs text-muted-foreground">Items Ordered</p><p className="text-sm font-medium tabular-nums">{totalOrdered}</p></div>
               <div><p className="text-xs text-muted-foreground">Items Received</p><p className="text-sm font-medium tabular-nums">{totalReceived} / {totalOrdered}</p></div>
               <div><p className="text-xs text-muted-foreground">Created</p><p className="text-sm font-medium tabular-nums">{purchaseOrder.created_at?.slice(0, 10)}</p></div>

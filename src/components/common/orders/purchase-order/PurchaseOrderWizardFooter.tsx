@@ -33,7 +33,7 @@ export function PurchaseOrderWizardFooter({
       fullBleed={false}
       summary={(
         <div aria-live="polite" className="text-right leading-tight">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Total payable</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Total before GST</p>
           <p className="text-sm font-bold tabular-nums text-foreground">{fxRate ? "AUD" : "SGD"} {(totalPayableSgd * (fxRate ?? 1)).toFixed(2)}</p>
         </div>
       )}

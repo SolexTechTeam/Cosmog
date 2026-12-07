@@ -67,6 +67,7 @@ export interface PurchaseOrder {
   fulfillment_type: "warehouse" | "direct_delivery";
   order_date: string;
   order_total: number;
+  landed_cost_multiplier?: number;
   shipped_date: string | null;
   expected_arrival: string | null;
   received_date: string | null;

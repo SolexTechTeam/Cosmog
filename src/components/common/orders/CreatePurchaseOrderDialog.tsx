@@ -9,6 +9,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { OrderWizardProgress } from "./order-wizard/OrderWizardProgress";
 import CreateSaleOrderDialog from "./CreateSaleOrderDialog";
 import {
+  emptyPurchaseLine,
   ItemsAndLinksStep,
   ReviewAndCostsStep,
   SupplierOrderStep,
@@ -58,8 +59,8 @@ export default function CreatePurchaseOrderDialog({
   const [orderDate, setOrderDate] = useState(new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<PurchaseLine[]>(initialItems?.length
-    ? initialItems.map((item) => ({ ...item, shipping_cost: "0" }))
-    : [{ product_id: "", quantity_ordered: "1", unit_cost: "", shipping_cost: "0" }]);
+    ? initialItems.map((item) => ({ ...emptyPurchaseLine, ...item }))
+    : [{ ...emptyPurchaseLine }]);
   const [showSupplierForm, setShowSupplierForm] = useState(false);
   const [showProductForm, setShowProductForm] = useState(false);
   const [newSupplier, setNewSupplier] = useState({ name: "", email: "", phone: "", default_lead_days: "1" });
@@ -158,6 +159,10 @@ export default function CreatePurchaseOrderDialog({
         || !Number.isFinite(Number(line.shipping_cost))
         || Number(line.shipping_cost) < 0
       ))) return "Complete each item line or remove any empty rows.";
+      if (lines.some(({ gst_percent }) => {
+        const gst = Number(gst_percent);
+        return !gst_percent.trim() || !Number.isFinite(gst) || gst < 0 || gst > 100 || Math.round(gst * 100) / 100 !== gst;
+      })) return "Enter a GST percentage from 0 to 100 with up to two decimal places for each item.";
     }
     return null;
   }
@@ -262,7 +267,7 @@ export default function CreatePurchaseOrderDialog({
   const itemsStepProps = {
     data: {
       saleOrders, linkedSaleOrderIds, products, lines, newProduct, existingCategories,
-      showProductForm, creatingProduct, fxRate,
+      showProductForm, creatingProduct,
     },
     actions: {
       setLinkedSaleOrderIds, setLines, updateLine, setNewProduct, setShowProductForm, addProduct,
