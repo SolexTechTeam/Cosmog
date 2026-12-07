@@ -34,6 +34,7 @@ import type {
   ExactPoApplyAllocationResponse,
   LegacyPoApplyAllocationResponse,
   MarginResponse,
+  OrderAnalyticsResponse,
   PricingConfig,
   DashboardNote,
   CatalogueConfigRecord,
@@ -81,6 +82,9 @@ function buildQuery(params: Record<string, string | number | boolean | undefined
 }
 
 export class AetherClient {
+  static getOrderAnalytics(from: string, to: string): Promise<OrderAnalyticsResponse> {
+    return request(`/api/analytics/orders${buildQuery({ from, to })}`);
+  }
   static getCatalogueConfigs(): Promise<{ configs: CatalogueConfigRecord[] }> {
     return request("/api/catalogue-configs");
   }

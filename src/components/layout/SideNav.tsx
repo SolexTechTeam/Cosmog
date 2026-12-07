@@ -24,6 +24,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   HelpCircle,
+  ChartNoAxesCombined,
 } from "lucide-react";
 import type { Profile } from "@/types";
 
@@ -39,6 +40,7 @@ const iconSize = 18;
 
 const navItems: NavItem[] = [
   { label: "Home", href: "/home", icon: <Home size={iconSize} /> },
+  { label: "Analytics", href: "/analytics", icon: <ChartNoAxesCombined size={iconSize} /> },
   {
     label: "Inventory",
     children: [

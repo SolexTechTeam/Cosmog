@@ -12,6 +12,7 @@ type Breadcrumb = {
 
 function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === "/home") return { section: "Home", sectionHref: "/home", current: "Home Dashboard" };
+  if (pathname === "/analytics") return { section: "Analytics", sectionHref: "/analytics", current: "Revenue & Profit" };
   if (pathname.startsWith("/inventory/history")) return { section: "Inventory", sectionHref: "/inventory", current: "History" };
   if (pathname.startsWith("/inventory/")) return { section: "Inventory", sectionHref: "/inventory", current: "Product Details" };
   if (pathname === "/inventory") return { section: "Inventory", sectionHref: "/inventory", current: "Inventory Stock" };

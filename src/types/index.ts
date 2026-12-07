@@ -132,6 +132,7 @@ export interface SaleOrder {
   business_channel: string;
   source: string | null;
   owner_id: string | null;
+  created_by: string | null;
   order_date: string;
   shipped_date: string | null;
   delivered_date: string | null;
@@ -150,6 +151,23 @@ export interface SaleOrder {
   customer?: Pick<Customer, "id" | "name" | "handle">;
   po_links?: SaleOrderPoLink[];
   items?: SaleOrderItem[];
+}
+
+export interface AnalyticsOrder {
+  id: string;
+  so_number: string;
+  closed_date: string;
+  creator_id: string | null;
+  creator_name: string;
+  attribution: "creator" | "historical_owner";
+  customer_name: string;
+  revenue: number;
+  cost: number | null;
+  profit: number | null;
+}
+
+export interface OrderAnalyticsResponse {
+  orders: AnalyticsOrder[];
 }
 
 export interface SaleOrderItem {
