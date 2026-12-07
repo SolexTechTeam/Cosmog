@@ -16,6 +16,7 @@ export interface PurchaseLine {
 }
 
 const inputClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm font-normal outline-none focus:ring-2 focus:ring-ring";
+const GST_MULTIPLIER = 1.11;
 
 interface SupplierStepData {
   supplierId: string;
@@ -262,7 +263,6 @@ interface ReviewStepActions {
 export function ReviewAndCostsStep({ data, actions }: { data: ReviewStepData; actions: ReviewStepActions }) {
   const itemsSgd = data.lines.reduce((sum, line) => sum + Number(line.quantity_ordered) * Number(line.unit_cost), 0);
   const freightSgd = data.lines.reduce((sum, line) => sum + (Number(line.shipping_cost) || 0), 0);
-  const totalSgd = itemsSgd + freightSgd;
 
   return (
     <div>
@@ -283,7 +283,7 @@ export function ReviewAndCostsStep({ data, actions }: { data: ReviewStepData; ac
               </div>
             </details>
             <div className="mt-auto pt-1">
-              <CostSummary itemsSgd={itemsSgd} freightSgd={freightSgd} totalSgd={totalSgd} fxRate={data.fxRate} />
+              <CostSummary itemsSgd={itemsSgd} freightSgd={freightSgd} fxRate={data.fxRate} />
             </div>
           </aside>
         </div>
@@ -325,15 +325,17 @@ function LineItemSummary({ data }: { data: ReviewStepData }) {
         <div className="min-w-[620px] divide-y divide-[#e7edf4]">
           {data.lines.map((line, index) => {
             const product = data.products.find((item) => item.id === line.product_id);
-            const total = Number(line.quantity_ordered) * Number(line.unit_cost);
-            const landedUnit = Number(line.unit_cost) + (Number(line.shipping_cost) || 0) / Number(line.quantity_ordered);
+            const quantity = Number(line.quantity_ordered);
+            const unitCost = Number(line.unit_cost);
+            const freight = Number(line.shipping_cost) || 0;
+            const landedTotal = (quantity * unitCost + freight) * GST_MULTIPLIER;
             return <div key={`${line.product_id}-${index}`} className="grid grid-cols-[minmax(0,1fr)_3rem_5rem_5rem_6rem_6rem] items-center gap-2 px-4 py-3 text-sm">
               <span className="min-w-0 truncate font-medium">{product?.name ?? "Unknown product"}</span>
               <span className="text-right tabular-nums">{line.quantity_ordered}</span>
-              <span className="text-right tabular-nums">{Number(line.unit_cost).toFixed(2)}</span>
-              <span className="text-right tabular-nums">{(Number(line.shipping_cost) || 0).toFixed(2)}</span>
-              <span className="text-right tabular-nums">{landedUnit.toFixed(2)}</span>
-              <span className="text-right font-semibold tabular-nums">{(total + (Number(line.shipping_cost) || 0)).toFixed(2)}</span>
+              <span className="text-right tabular-nums">{unitCost.toFixed(2)}</span>
+              <span className="text-right tabular-nums">{freight.toFixed(2)}</span>
+              <span className="text-right tabular-nums">{(landedTotal / quantity).toFixed(2)}</span>
+              <span className="text-right font-semibold tabular-nums">{landedTotal.toFixed(2)}</span>
             </div>;
           })}
         </div>
@@ -342,23 +344,27 @@ function LineItemSummary({ data }: { data: ReviewStepData }) {
   );
 }
 
-function CostSummary({ itemsSgd, freightSgd, totalSgd, fxRate }: { itemsSgd: number; freightSgd: number; totalSgd: number; fxRate: number | null }) {
+function CostSummary({ itemsSgd, freightSgd, fxRate }: { itemsSgd: number; freightSgd: number; fxRate: number | null }) {
   const currency = fxRate ? "AUD" : "SGD";
   const multiplier = fxRate ?? 1;
+  const subtotalSgd = itemsSgd + freightSgd;
+  const totalSgd = subtotalSgd * GST_MULTIPLIER;
   const rows = [
     { label: "Items subtotal", value: itemsSgd },
     { label: "Freight", value: freightSgd },
+    { label: "GST (11%)", value: totalSgd - subtotalSgd },
   ];
   return (
     <section className="overflow-hidden rounded-lg border border-[#dfe6ef] bg-white" aria-label="Purchase order cost summary">
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#dfe6ef] bg-[#f5f8fc] px-4 py-3">
         <div><h3 className="text-xs font-semibold uppercase tracking-wide">Cost summary</h3><p className="mt-1 text-xs text-muted-foreground">All costs entered in SGD</p></div>
         {fxRate && <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700">1 SGD = {fxRate.toFixed(4)} AUD</span>}
+        <p className="w-full text-xs text-muted-foreground">GST is applied automatically to items and freight (×{GST_MULTIPLIER}).</p>
       </div>
       <dl className="space-y-2 px-4 py-4 text-sm">
         {rows.map((row) => <div key={row.label} className="flex justify-between gap-3"><dt className="text-muted-foreground">{row.label} ({currency})</dt><dd className="tabular-nums">{currency} {(row.value * multiplier).toFixed(2)}</dd></div>)}
         <div className="-mx-4 mt-3 border-t border-[#eee4da] bg-[#fff8f1] px-4 py-4">
-          <div className="flex items-baseline justify-between gap-3 font-semibold"><dt className="text-xs uppercase tracking-wide text-[#7c4a27]">Total payable ({currency})</dt><dd className="text-lg tabular-nums text-primary">{currency} {(totalSgd * multiplier).toFixed(2)}</dd></div>
+          <div className="flex items-baseline justify-between gap-3 font-semibold"><dt className="text-xs uppercase tracking-wide text-[#7c4a27]">Total landed cost ({currency})</dt><dd className="text-lg tabular-nums text-primary">{currency} {(totalSgd * multiplier).toFixed(2)}</dd></div>
           {fxRate && <p className="mt-1 text-right text-xs text-muted-foreground">Equivalent to SGD {totalSgd.toFixed(2)}</p>}
         </div>
       </dl>
