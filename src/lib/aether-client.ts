@@ -11,6 +11,7 @@ import type {
   SaleOrderPoLink,
   InventorySummary,
   StockStatus,
+  SalePricePreview,
   DemandPriority,
   InventoryLot,
   InventoryAllocationRecord,
@@ -371,6 +372,13 @@ export class AetherClient {
 
   static getStockStatus(): Promise<StockStatus[]> {
     return request("/api/inventory/stock-status");
+  }
+
+  static getSalePriceSuggestions(items: { product_id: string; quantity: number }[], linkedPoIds: string[]): Promise<SalePricePreview> {
+    return request("/api/inventory/sale-price-suggestions", {
+      method: "POST",
+      body: JSON.stringify({ items: items.map(({ product_id, quantity }) => ({ product_id, quantity })), linked_po_ids: linkedPoIds }),
+    });
   }
 
   static getDemandPriority(): Promise<DemandPriority[]> {

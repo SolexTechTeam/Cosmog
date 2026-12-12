@@ -9,9 +9,9 @@ import { useLookup } from "@/hooks/useLookup";
 import { Dialog } from "@/components/ui/dialog";
 import { OrderWizardFooter } from "./order-wizard/OrderWizardFooter";
 import { OrderWizardProgress } from "./order-wizard/OrderWizardProgress";
-import { SalesOrderCustomerStep, SalesOrderItemsStep, SalesOrderReviewStep, type NewCustomer, type NewProduct, type SaleLine } from "./sales-order/SalesOrderWizardSteps";
+import { SalesOrderCustomerStep, SalesOrderItemsStep, SalesOrderReviewStep, type NewCustomer, type NewProduct, type PricedSaleLine, type SaleLineDraft } from "./sales-order/SalesOrderWizardSteps";
 import CreatePurchaseOrderDialog from "./CreatePurchaseOrderDialog";
-import type { Customer, CustomerAddress, Product, PricingConfig, Profile, PurchaseOrder, StockStatus } from "@/types";
+import type { Customer, CustomerAddress, Product, Profile, PurchaseOrder, StockStatus } from "@/types";
 
 interface StockWarning {
   product_id: string;
@@ -40,6 +40,26 @@ interface CreateSaleOrderDialogProps {
 const emptyAddress: CustomerAddress = { line1: "", line2: "", city: "", state: "", postcode: "", country: "" };
 
 const stepTitles = ["Customer & order", "Purchase orders & items", "Review & create"];
+const maximumOrderQuantity = 2147483647;
+const defaultMarkupPercent = "14";
+
+function isOrderQuantity(quantity: number): boolean {
+  return Number.isInteger(quantity) && quantity > 0 && quantity <= maximumOrderQuantity;
+}
+
+function markupUnits(value: string): number | null {
+  const percent = Number(value);
+  const units = Math.round(percent * 100);
+  return value.trim() && Number.isSafeInteger(10_000 + units) && units >= -10_000 && units / 100 === percent
+    ? units
+    : null;
+}
+
+function markedUpPrice(landedCost: number, units: number): string {
+  const costCents = BigInt(Math.round(landedCost * 100));
+  const priceCents = (costCents * BigInt(10_000 + units) + BigInt(5_000)) / BigInt(10_000);
+  return (Number(priceCents) / 100).toFixed(2);
+}
 
 export default function CreateSaleOrderDialog({ onClose, onCreated, initialItems, linkedPurchaseOrderId }: CreateSaleOrderDialogProps) {
   const { data: fetchedCustomers, refetch: refetchCustomers } = useApi<Customer[]>([...queryKeys.customers], () => AetherClient.getCustomers());
@@ -47,7 +67,6 @@ export default function CreateSaleOrderDialog({ onClose, onCreated, initialItems
   const { data: fetchedPurchaseOrders } = useApi<PurchaseOrder[]>([...queryKeys.purchaseOrders], () => AetherClient.getPurchaseOrders());
   const { data: fetchedProfiles } = useApi<Profile[]>([...queryKeys.profiles], () => AetherClient.getProfiles());
   const { data: fetchedStock } = useApi<StockStatus[]>([...queryKeys.stockStatus], () => AetherClient.getStockStatus());
-  const { data: pricingConfig } = useApi<PricingConfig>([...queryKeys.pricingConfig], () => AetherClient.getPricingConfig());
 
   const { options: fulfillmentOptions } = useLookup("so_fulfillment_type");
   const { options: channelOptions } = useLookup("so_business_channel");
@@ -69,7 +88,10 @@ export default function CreateSaleOrderDialog({ onClose, onCreated, initialItems
   const [shippingDetailsPreFilled, setShippingDetailsPreFilled] = useState(false);
   const [paymentNotes, setPaymentNotes] = useState("");
   const [notes, setNotes] = useState("");
-  const [lines, setLines] = useState<SaleLine[]>(initialItems?.length ? initialItems : [{ product_id: "", quantity: "1", unit_price: "" }]);
+  const [draftLines, setLines] = useState<SaleLineDraft[]>(() => initialItems?.length
+    ? initialItems
+    : [{ product_id: "", quantity: "1" }]);
+  const [reviewedLines, setReviewedLines] = useState<PricedSaleLine[]>([]);
   const [showCustomerForm, setShowCustomerForm] = useState(false);
   const [showProductForm, setShowProductForm] = useState(false);
   const [newCustomer, setNewCustomer] = useState<NewCustomer>({ name: "", handle: "", email: "", customer_type: "b2b", address: emptyAddress });
@@ -97,19 +119,54 @@ export default function CreateSaleOrderDialog({ onClose, onCreated, initialItems
     for (const s of fetchedStock ?? []) map.set(s.product_id, s);
     return map;
   }, [fetchedStock]);
+  const pricingItems = draftLines.flatMap((line, index) => {
+    const quantity = Number(line.quantity);
+    return line.product_id && isOrderQuantity(quantity)
+      ? [{ product_id: line.product_id, quantity, index }]
+      : [];
+  });
 
-  function updateLine(index: number, changes: Partial<SaleLine>) {
+  const pricingPoIds = [...linkedPoIds].sort();
+  const useWarehousePrices = fulfillmentType !== "direct_to_customer";
+
+  const { data: pricePreview, loading: loadingPriceSuggestions, error: priceLookupError } = useApi(
+    [...queryKeys.salePriceSuggestions, JSON.stringify(pricingItems), ...pricingPoIds],
+    () => AetherClient.getSalePriceSuggestions(pricingItems, pricingPoIds),
+    { enabled: useWarehousePrices && pricingItems.length > 0 },
+  );
+
+  const suggestionsByLine = new Map(
+    useWarehousePrices ? pricePreview?.suggestions?.flatMap((suggestion) => {
+      const item = pricingItems[suggestion.line_index];
+      return item?.product_id === suggestion.product_id ? [[item.index, suggestion] as const] : [];
+    }) : [],
+  );
+
+  const lines: PricedSaleLine[] = draftLines.map((line, index) => {
+    const priceSuggestion = suggestionsByLine.get(index);
+    const eligibleForCostLookup = useWarehousePrices && Boolean(line.product_id) && isOrderQuantity(Number(line.quantity));
+    const markupPercent = line.markupPercent ?? defaultMarkupPercent;
+    let unitPrice = line.unit_price ?? "";
+    if (priceSuggestion) {
+      const units = markupUnits(markupPercent);
+      unitPrice = units === null ? "" : markedUpPrice(priceSuggestion.landed_unit_cost, units);
+    }
+    return {
+      ...line,
+      markupPercent,
+      priceSuggestion,
+      costLookupPending: eligibleForCostLookup && loadingPriceSuggestions,
+      costLookupFailed: eligibleForCostLookup && Boolean(priceLookupError),
+      unit_price: unitPrice,
+    };
+  });
+  const orderLines = activeStep === 2 ? reviewedLines : lines;
+
+  function updateLine(index: number, changes: Partial<SaleLineDraft>) {
     setLines((current) => current.map((line, lineIndex) => {
       if (lineIndex !== index) return line;
-      const updated = { ...line, ...changes };
-      if (changes.product_id && changes.product_id !== line.product_id) {
-        const stock = stockByProductId.get(changes.product_id);
-        if (stock && stock.avg_cost > 0) {
-          const margin = pricingConfig?.margin_multiplier ?? 1.25;
-          updated.unit_price = (stock.avg_cost * margin).toFixed(2);
-        }
-      }
-      return updated;
+      const productChanged = changes.product_id !== undefined && changes.product_id !== line.product_id;
+      return { ...line, ...(productChanged ? { unit_price: undefined } : {}), ...changes };
     }));
   }
 
@@ -163,8 +220,8 @@ export default function CreateSaleOrderDialog({ onClose, onCreated, initialItems
       const product = await AetherClient.createProduct({ name: newProduct.name.trim(), category: newProduct.category.trim(), sku: newProduct.sku.trim() || undefined, low_stock_threshold: lowStockThreshold });
       setLines((current) => {
         const emptyLineIndex = current.findLastIndex((line) => !line.product_id);
-        if (emptyLineIndex < 0) return [...current, { product_id: product.id, quantity: "1", unit_price: "" }];
-        return current.map((line, index) => index === emptyLineIndex ? { ...line, product_id: product.id } : line);
+        if (emptyLineIndex < 0) return [...current, { product_id: product.id, quantity: "1" }];
+        return current.map((line, index) => index === emptyLineIndex ? { ...line, product_id: product.id, unit_price: undefined } : line);
       });
       setNewProduct({ name: "", category: "", sku: "", low_stock_threshold: "5" });
       setShowProductForm(false);
@@ -176,20 +233,27 @@ export default function CreateSaleOrderDialog({ onClose, onCreated, initialItems
     }
   }
 
+  // Wizard steps
   function validateStep(step: number) {
     if (step === 0 && (!customerId || !orderDate || !fulfillmentType || !businessChannel)) {
       return "Choose a customer and complete the required order details.";
     }
     if (step === 1) {
-      if (lines.length === 0) return "Add at least one product to the sales order.";
-      if (lines.some((line) => (
-        !line.product_id
-        || !Number.isInteger(Number(line.quantity))
-        || Number(line.quantity) < 1
-        || !Number.isFinite(Number(line.unit_price))
+      if (orderLines.length === 0) return "Add at least one product to the sales order.";
+      if (orderLines.some((line) => !line.product_id || !isOrderQuantity(Number(line.quantity)))) {
+        return "Choose a product and enter a valid quantity for each line.";
+      }
+      if (orderLines.some((line) => line.costLookupPending)) {
+        return "Wait for the landed costs to finish loading.";
+      }
+      if (orderLines.some((line) => line.priceSuggestion && markupUnits(line.markupPercent) === null)) {
+        return "Enter a markup of at least −100% with up to two decimal places.";
+      }
+      if (orderLines.some((line) => (
+        !Number.isFinite(Number(line.unit_price))
         || Number(line.unit_price) < 0
         || line.unit_price.trim() === ""
-      ))) return "Complete each product, quantity, and sale price or remove any empty rows.";
+      ))) return "Enter a valid sale price for each line without a landed cost.";
     }
     if (step === 2) {
       const cost = Number(shippingCost);
@@ -215,7 +279,7 @@ export default function CreateSaleOrderDialog({ onClose, onCreated, initialItems
   const itemsStepProps = {
     data: {
       fulfillmentType, purchaseOrders, linkedPoIds, products, lines, stockByProductId,
-      pricingConfig, newProduct, existingCategories, showProductForm, creatingProduct,
+      newProduct, existingCategories, showProductForm, creatingProduct,
     },
     actions: {
       setLinkedPoIds, setLines, updateLine, setNewProduct, setShowProductForm,
@@ -229,12 +293,12 @@ export default function CreateSaleOrderDialog({ onClose, onCreated, initialItems
       fulfillmentType, orderDate, businessChannel, source, priority,
       ownerName: profiles.find((profile) => profile.id === ownerId)?.name ?? "Current user",
       linkedPurchaseOrders: purchaseOrders.filter((order) => linkedPoIds.includes(order.id)),
-      products, lines, shippingCost, shippingDetails, shippingDetailsPreFilled, paymentNotes, notes,
+      products, lines: orderLines, shippingCost, shippingDetails, shippingDetailsPreFilled, paymentNotes, notes,
     },
     actions: { setShippingCost, setShippingDetails, setPaymentNotes, setNotes },
   };
 
-  const itemsTotal = lines.reduce((sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.unit_price) || 0), 0);
+  const itemsTotal = orderLines.reduce((sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.unit_price) || 0), 0);
   const totalPayable = itemsTotal + (Number(shippingCost) || 0);
 
   function continueToNextStep() {
@@ -244,6 +308,7 @@ export default function CreateSaleOrderDialog({ onClose, onCreated, initialItems
       return;
     }
     setError(null);
+    if (activeStep === 1) setReviewedLines(lines);
     setActiveStep((step) => Math.min(step + 1, stepTitles.length - 1));
   }
 
@@ -260,7 +325,7 @@ export default function CreateSaleOrderDialog({ onClose, onCreated, initialItems
       return;
     }
 
-    const normalizedLines = lines.map((line) => ({ product_id: line.product_id, quantity: Number(line.quantity), unit_price: Number(line.unit_price) }));
+    const normalizedLines = reviewedLines.map((line) => ({ product_id: line.product_id, quantity: Number(line.quantity), unit_price: Number(line.unit_price) }));
     const cost = Number(shippingCost);
     try {
       setSaving(true);

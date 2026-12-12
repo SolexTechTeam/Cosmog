@@ -67,7 +67,6 @@ export interface PurchaseOrder {
   fulfillment_type: "warehouse" | "direct_delivery";
   order_date: string;
   order_total: number;
-  landed_cost_multiplier?: number;
   shipped_date: string | null;
   expected_arrival: string | null;
   received_date: string | null;
@@ -175,6 +174,22 @@ export interface InventorySummary {
   qty_available: number;
   avg_cost: number;
   product?: Pick<Product, "id" | "name" | "category">;
+}
+
+export interface SalePriceSuggestion {
+  line_index: number;
+  product_id: string;
+  landed_unit_cost: number;
+  suggested_unit_price: number;
+  unallocated_quantity: number;
+  cost_source: "active_lots" | "purchase_cost_cache";
+  cost_source_date: string | null;
+  allocations: { inventory_lot_id: string; landed_unit_cost: number; quantity: number }[];
+}
+
+export interface SalePricePreview {
+  markup_percent: number;
+  suggestions: SalePriceSuggestion[];
 }
 
 export interface StockStatus {
