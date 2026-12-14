@@ -12,6 +12,7 @@ import { TextArea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Tabs } from "@/components/ui/tabs";
 import StatusBadge from "@/components/common/StatusBadge";
+import { ConvertProductsButton } from "@/components/common/TransformProductDialog";
 import OrderDetailLayout from "@/components/common/orders/OrderDetailLayout";
 import OrderLineStatus from "@/components/common/orders/OrderLineStatus";
 import OrderStatusWidget from "@/components/common/orders/OrderStatusWidget";
@@ -216,7 +217,14 @@ export default function SaleOrderDetail({ saleOrderId }: SaleOrderDetailProps) {
       mainContent={<>
         <Tabs
           activeKey={activeTab}
-          extra={canEdit && !editing && <button type="button" onClick={startEditing} className="text-xs font-medium text-primary hover:underline">Edit order</button>}
+          extra={canEdit && !editing && (
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              {activeTab === "items" && saleOrder.fulfillment_type !== "direct_to_customer" && (
+                <ConvertProductsButton initialOutputProductId={items.length === 1 ? items[0].product_id : undefined} />
+              )}
+              <button type="button" onClick={startEditing} className="text-xs font-medium text-primary hover:underline">Edit order</button>
+            </div>
+          )}
           items={tabs}
           onChange={setActiveTab}
         />

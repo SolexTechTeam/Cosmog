@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { ChevronDown, PackagePlus, Plus, Trash2 } from "lucide-react";
 import CustomerAddressFields from "@/components/common/CustomerAddressFields";
+import { ConvertProductsButton } from "@/components/common/TransformProductDialog";
 import { CategoryComboBox } from "@/components/ui/category-combobox";
 import { Input, TextArea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -197,6 +198,7 @@ interface ItemsStepActions {
 
 export function SalesOrderItemsStep({ data, actions }: { data: ItemsStepData; actions: ItemsStepActions }) {
   const [poSearch, setPoSearch] = useState("");
+  const selectedLines = data.lines.filter((line) => line.product_id);
   const linkedOrders = data.purchaseOrders.filter((order) => data.linkedPoIds.includes(order.id));
   const matches = data.purchaseOrders.filter((order) => (
     !data.linkedPoIds.includes(order.id)
@@ -223,9 +225,14 @@ export function SalesOrderItemsStep({ data, actions }: { data: ItemsStepData; ac
           </span>
         ))}</div>}
         <div className="relative">
-          <Field label="Search purchase orders" htmlFor="so-po-search">
-            <Input id="so-po-search" placeholder="Search by PO number or supplier" value={poSearch} onChange={(event) => setPoSearch(event.target.value)} className={inputClass} />
-          </Field>
+          <Input
+            id="so-po-search"
+            aria-label="Search purchase orders"
+            placeholder="Search by PO number or supplier"
+            value={poSearch}
+            onChange={(event) => setPoSearch(event.target.value)}
+            className={inputClass}
+          />
           {poSearch && <div className="absolute z-20 mt-1 max-h-52 w-full overflow-y-auto rounded-md border border-border bg-background p-1 shadow-lg">
             {matches.length > 0 ? matches.map((order) => (
               <button key={order.id} type="button" onClick={() => { toggleLinkedPo(order.id); setPoSearch(""); }} className="flex w-full flex-col rounded px-3 py-2 text-left text-sm hover:bg-muted sm:flex-row sm:items-center sm:justify-between">
@@ -238,17 +245,23 @@ export function SalesOrderItemsStep({ data, actions }: { data: ItemsStepData; ac
       </section>
 
       <section className="space-y-3" aria-labelledby="so-items-heading">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1">
             <h3 id="so-items-heading" className="text-sm font-semibold">Sales order items</h3>
           </div>
-          <div className="flex shrink-0 flex-wrap gap-2 sm:flex-nowrap">
-            <button type="button" onClick={() => actions.setShowProductForm((current) => !current)} aria-expanded={data.showProductForm} className="inline-flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md border border-border bg-white px-3 text-sm font-medium text-foreground hover:bg-muted">
-              <PackagePlus aria-hidden="true" className="size-4 text-primary" />
+          <div className="grid auto-cols-fr gap-2 min-[520px]:grid-flow-col">
+            {data.fulfillmentType !== "direct_to_customer" && (
+              <ConvertProductsButton
+                className="bg-white"
+                initialOutputProductId={selectedLines.length === 1 ? selectedLines[0].product_id : undefined}
+              />
+            )}
+            <button type="button" onClick={() => actions.setShowProductForm((current) => !current)} aria-expanded={data.showProductForm} className="inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-white px-3 text-xs font-semibold text-foreground hover:bg-muted">
+              <PackagePlus aria-hidden="true" className="size-3.5 text-primary" />
               {data.showProductForm ? "Close product form" : "Create product"}
             </button>
-            <button type="button" onClick={() => actions.setLines((current) => [...current, { product_id: "", quantity: "1" }])} className="inline-flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md bg-primary px-3 text-sm font-semibold text-primary-foreground hover:bg-[#ea580c]">
-              <Plus aria-hidden="true" className="size-4" />
+            <button type="button" onClick={() => actions.setLines((current) => [...current, { product_id: "", quantity: "1" }])} className="inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-[#ea580c]">
+              <Plus aria-hidden="true" className="size-3.5" />
               Add line item
             </button>
           </div>

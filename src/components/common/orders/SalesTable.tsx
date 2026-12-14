@@ -7,6 +7,7 @@ import { AetherClient } from "@/lib/aether-client";
 import { useColumnVisibility } from "@/hooks/useColumnVisibility";
 import DataGrid from "@/components/common/DataGrid";
 import SearchFilterBar from "@/components/common/SearchFilterBar";
+import { ConvertProductsButton } from "@/components/common/TransformProductDialog";
 import ColumnPicker from "@/components/common/ColumnPicker";
 import StatusBadge from "@/components/common/StatusBadge";
 import { Select } from "@/components/ui/select";
@@ -194,6 +195,7 @@ export default function SalesTable({ orders: externalOrders, loading: externalLo
         searchPlaceholder="Search orders, customers..."
         searchValue={search}
         onSearchChange={setSearch}
+        searchAction={<ConvertProductsButton />}
         trailing={<>
           <Select aria-label="Filter by month" value={monthFilter} onChange={(event) => setMonthFilter(event.target.value)} className="h-8 w-40 shrink-0 rounded-md border-border pl-2.5 text-xs focus:ring-primary/30">
             <option value="">All months</option>
