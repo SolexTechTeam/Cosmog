@@ -2,17 +2,18 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useApi, useInvalidate, queryKeys } from "@/hooks/useApi";
+import { useApi, useInvalidate, queryKeys, invalidatePurchaseOrderInventoryEffects } from "@/hooks/useApi";
 import { useLookup } from "@/hooks/useLookup";
 import { AetherClient } from "@/lib/aether-client";
 import { allocationLabel, isActiveSaleOrderStatus } from "@/lib/utils";
-import { canTransitionSaleOrder, getSaleOrderTransitions } from "@/lib/order-status";
+import { canTransitionSaleOrder, getSaleOrderTransitions, saleOrderStatusOptions } from "@/lib/order-status";
 import { useToast } from "@/components/ui/toast";
 import { TextArea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Tabs } from "@/components/ui/tabs";
 import StatusBadge from "@/components/common/StatusBadge";
 import OrderDetailLayout from "@/components/common/orders/OrderDetailLayout";
+import OrderLineStatus from "@/components/common/orders/OrderLineStatus";
 import OrderStatusWidget from "@/components/common/orders/OrderStatusWidget";
 import SidebarCard from "@/components/common/orders/SidebarCard";
 import PaginatedTable from "@/components/common/PaginatedTable";
@@ -177,19 +178,20 @@ export default function SaleOrderDetail({ saleOrderId }: SaleOrderDetailProps) {
           status={saleOrder.status}
           allowedTransitions={getSaleOrderTransitions(saleOrder.status)}
           isComplete={getSaleOrderTransitions(saleOrder.status).length === 0}
-          options={[
-            { label: "Open", value: "open" }, { label: "Shipped", value: "shipped" },
-            { label: "Completed", value: "completed" }, { label: "Cancelled", value: "cancelled" },
-            { label: "Returned", value: "returned" },
-          ]}
+          options={saleOrderStatusOptions}
+          showErrorDialog
           onUpdate={async (status) => {
             if (!canTransitionSaleOrder(saleOrder.status, status)) {
               throw new Error(`Unsupported sales-order transition: ${saleOrder.status} → ${status}`);
             }
-            if (status === "completed" && items.some((item) => !item.unit_price || item.unit_price <= 0))
+            if (status === "completed" && items.some((item) => (item.status ?? saleOrder.status) === "shipped" && item.unit_price <= 0))
               throw new Error("All items must have a sale price before completing.");
+            let message = `${saleOrder.so_number} → ${status}`;
             if (status === "shipped") await AetherClient.fulfillSaleOrder(saleOrder.id);
-            else if (status === "cancelled") await AetherClient.releaseSaleOrder(saleOrder.id);
+            else if (status === "cancelled") {
+              const result = await AetherClient.releaseSaleOrder(saleOrder.id);
+              if (result.status && result.status !== "cancelled") message = "Remaining open lines cancelled";
+            }
             else if (status === "returned") await AetherClient.returnSaleOrder(saleOrder.id);
             else await AetherClient.updateSaleOrder(saleOrder.id, { status });
             if (["shipped", "cancelled", "returned"].includes(status)) {
@@ -206,7 +208,7 @@ export default function SaleOrderDetail({ saleOrderId }: SaleOrderDetailProps) {
             } else {
               await invalidate([...queryKeys.saleOrders]);
             }
-            toast(`${saleOrder.so_number} → ${status}`); refetch();
+            toast(message); refetch();
           }}
         />
       }
@@ -229,6 +231,7 @@ export default function SaleOrderDetail({ saleOrderId }: SaleOrderDetailProps) {
                     <th className="px-4 py-2 text-right font-medium">Qty</th>
                     <th className="px-4 py-2 text-right font-medium">Unit Price</th>
                     <th className="px-4 py-2 text-right font-medium">Total</th>
+                    <th className="w-px py-2 pr-4 pl-3 text-left font-medium">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -241,9 +244,22 @@ export default function SaleOrderDetail({ saleOrderId }: SaleOrderDetailProps) {
                       <td className="px-4 py-2.5 text-right tabular-nums">{item.quantity}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums">${fixed(item.unit_price)}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums font-medium">${fixed(item.quantity * item.unit_price)}</td>
+                      <td className="py-2.5 pr-4 pl-3 text-left">
+                        <OrderLineStatus
+                          kind="sale"
+                          status={item.status ?? saleOrder.status}
+                          productName={item.product?.name ?? item.product_id}
+                          onUpdate={async (status) => {
+                            await AetherClient.updateOrderLineStatus("sale", saleOrder.id, item.id, status);
+                            await invalidatePurchaseOrderInventoryEffects(invalidate);
+                            await invalidate([...queryKeys.margin(saleOrder.id)]);
+                            toast(`${item.product?.name ?? "Sales line"} → ${status}`);
+                          }}
+                        />
+                      </td>
                     </tr>
                   ))}
-                  {items.length === 0 && <tr><td colSpan={4} className="px-4 py-6 text-center text-muted-foreground">No items</td></tr>}
+                  {items.length === 0 && <tr><td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">No items</td></tr>}
                 </tbody>
               </table></PaginatedTable>
             </div>

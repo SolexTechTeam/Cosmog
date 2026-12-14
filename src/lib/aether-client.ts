@@ -44,6 +44,18 @@ import type {
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://aether-jbtk.onrender.com";
 
+export interface ShipmentShortfall {
+  product_name: string;
+  quantity_required: number;
+  quantity_allocated_on_hand: number;
+}
+
+export class AetherRequestError extends Error {
+  constructor(message: string, readonly shipmentShortfalls: ShipmentShortfall[]) {
+    super(message);
+  }
+}
+
 async function getAuthHeaders(): Promise<Record<string, string>> {
   const { data } = await getSupabaseBrowser().auth.getSession();
   const token = data.session?.access_token;
@@ -65,7 +77,13 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `API error: ${res.status}`);
+    const shortfalls: ShipmentShortfall[] = Array.isArray(body.shortfalls)
+      ? body.shortfalls.filter((line: Partial<ShipmentShortfall> | null) =>
+        typeof line?.product_name === "string" &&
+        typeof line.quantity_required === "number" &&
+        typeof line.quantity_allocated_on_hand === "number")
+      : [];
+    throw new AetherRequestError(body.error || `API error: ${res.status}`, shortfalls);
   }
 
   if (res.status === 204) return undefined as T;
@@ -423,6 +441,15 @@ export class AetherClient {
     return request("/api/inventory/transform", { method: "POST", body: JSON.stringify(data) });
   }
 
+  static updateOrderLineStatus(
+    kind: "purchase" | "sale", orderId: string, itemId: string, status: string,
+  ): Promise<{ status: string; changed_items: number; lots_received?: number; reallocations?: ReceivePoResponse["reallocations"] }> {
+    return request(`/api/${kind}-orders/${orderId}/items/${itemId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+  }
+
   static confirmPurchaseOrder(purchaseOrderId: string): Promise<ConfirmPoResponse> {
     return request("/api/inventory/confirm-po", { method: "POST", body: JSON.stringify({ purchase_order_id: purchaseOrderId }) });
   }
@@ -437,7 +464,7 @@ export class AetherClient {
 
   static cancelPurchaseOrder(purchaseOrderId: string): Promise<{
     purchase_order_id: string;
-    status: "cancelled";
+    status: string;
     already_cancelled: boolean;
     lots_cancelled: number;
     quantity_reversed: number;
@@ -503,7 +530,7 @@ export class AetherClient {
     return request("/api/inventory/fulfill", { method: "POST", body: JSON.stringify({ sale_order_id: saleOrderId }) });
   }
 
-  static releaseSaleOrder(saleOrderId: string): Promise<void> {
+  static releaseSaleOrder(saleOrderId: string): Promise<{ status?: string }> {
     return request("/api/inventory/release", { method: "POST", body: JSON.stringify({ sale_order_id: saleOrderId }) });
   }
 

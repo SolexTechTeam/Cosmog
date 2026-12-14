@@ -7,8 +7,9 @@ import { AetherClient } from "@/lib/aether-client";
 import { useToast } from "@/components/ui/toast";
 import { Tabs } from "@/components/ui/tabs";
 import OrderDetailLayout from "@/components/common/orders/OrderDetailLayout";
+import OrderLineStatus from "@/components/common/orders/OrderLineStatus";
 import OrderStatusWidget from "@/components/common/orders/OrderStatusWidget";
-import { canTransitionPurchaseOrder, getPurchaseOrderTransitions } from "@/lib/order-status";
+import { canTransitionPurchaseOrder, getPurchaseOrderTransitions, purchaseOrderStatusOptions } from "@/lib/order-status";
 import SidebarCard from "@/components/common/orders/SidebarCard";
 import PaginatedTable from "@/components/common/PaginatedTable";
 import LinkedSaleOrdersEditor from "@/components/common/orders/LinkedSaleOrdersEditor";
@@ -19,6 +20,9 @@ import PoAllocationTab from "./PoAllocationTab";
 import SoAllocationCard from "./SoAllocationCard";
 import PurchaseOrderQuantityFields, { itemDraftsFromOrder, savePurchaseOrderItems, type PurchaseItemDraft } from "@/components/common/orders/PurchaseOrderQuantityFields";
 import type { PurchaseOrder, SaleOrder, ReceivePoResponse, PoAllocationPreviewResponse } from "@/types";
+
+const itemValueCellClass = "min-w-0 wrap-anywhere text-center tabular-nums @min-[34rem]:px-2 @min-[34rem]:py-2.5";
+const itemLabelClass = "block text-xs font-normal text-muted-foreground @min-[34rem]:hidden";
 
 interface PurchaseOrderDetailProps {
   purchaseOrderId: string;
@@ -111,6 +115,18 @@ export default function PurchaseOrderDetail({ purchaseOrderId }: PurchaseOrderDe
       edits.set(order.sale_order_id, items);
     }
     return edits;
+  }
+
+  async function openAllocationPreview(orderId: string) {
+    try {
+      const preview = await AetherClient.previewPoAllocation(orderId);
+      setAllocationError(null);
+      setAllocationEdits(initEditsFromSuggestions(preview));
+      setDialogData({ type: "po-allocate", data: preview });
+    } catch (error) {
+      const detail = error instanceof Error ? `: ${error.message}` : "";
+      toast(`Status updated, but the allocation preview could not load${detail}`, "error");
+    }
   }
 
   function resetToSuggested() {
@@ -234,7 +250,6 @@ export default function PurchaseOrderDetail({ purchaseOrderId }: PurchaseOrderDe
   if (!purchaseOrder) return <p className="text-sm text-muted-foreground">Purchase order not found.</p>;
 
   const items = purchaseOrder.items ?? [];
-  const hasForeignSourceCost = items.some((item) => (item.source_currency ?? "AUD") !== "AUD");
   const totalCost = purchaseOrder.order_total;
   const itemSubtotal = items.reduce((total, item) => total + item.quantity_ordered * item.unit_cost, 0);
   const shippingTotal = items.reduce((total, item) => total + (item.shipping_cost ?? 0), purchaseOrder.shipping_cost ?? 0);
@@ -280,11 +295,7 @@ export default function PurchaseOrderDetail({ purchaseOrderId }: PurchaseOrderDe
               variant: "destructive",
             },
           }}
-          options={[
-            { label: "Draft", value: "draft" }, { label: "Confirmed", value: "confirmed" },
-            { label: "In transit", value: "in transit" }, { label: "Received", value: "received" },
-            { label: "Cancelled", value: "cancelled" },
-          ]}
+          options={purchaseOrderStatusOptions}
           onUpdate={async (status) => {
             const current = purchaseOrder.status;
             if (!canTransitionPurchaseOrder(current, status)) {
@@ -302,14 +313,7 @@ export default function PurchaseOrderDetail({ purchaseOrderId }: PurchaseOrderDe
               await AetherClient.shipPurchaseOrder(purchaseOrder.id);
               toast(`${purchaseOrder.po_number} → in transit`);
               if (purchaseOrder.fulfillment_type === "warehouse") {
-                try {
-                  const previewResult = await AetherClient.previewPoAllocation(purchaseOrder.id);
-                  setAllocationError(null);
-                  setAllocationEdits(initEditsFromSuggestions(previewResult));
-                  setDialogData({ type: "po-allocate", data: previewResult });
-                } catch (previewError) {
-                  toast(previewError instanceof Error ? `PO shipped; allocation preview failed: ${previewError.message}` : "PO shipped; allocation preview failed", "error");
-                }
+                await openAllocationPreview(purchaseOrder.id);
               }
               await invalidatePurchaseOrderInventoryEffects(invalidate);
               refetch();
@@ -319,7 +323,9 @@ export default function PurchaseOrderDetail({ purchaseOrderId }: PurchaseOrderDe
             } else if (status === "cancelled") {
               const result = await AetherClient.cancelPurchaseOrder(purchaseOrder.id);
               await invalidatePurchaseOrderInventoryEffects(invalidate);
-              toast(result.already_cancelled ? `PO ${purchaseOrder.po_number} is already cancelled` : `PO ${purchaseOrder.po_number} cancelled; ${result.quantity_reversed} incoming units reversed`);
+              toast(result.already_cancelled
+                ? `PO ${purchaseOrder.po_number} is already cancelled`
+                : `${result.status === "cancelled" ? `PO ${purchaseOrder.po_number} cancelled` : "Remaining unreceived lines cancelled"}. ${result.quantity_reversed} incoming units reversed.`);
               refetch();
             } else {
               throw new Error(`Unsupported purchase-order transition: ${current} → ${status}`);
@@ -331,7 +337,7 @@ export default function PurchaseOrderDetail({ purchaseOrderId }: PurchaseOrderDe
       mainContent={<>
         <Tabs
           activeKey={activeTab}
-          extra={activeTab === "items" && (purchaseOrder.status === "draft" || purchaseOrder.status === "confirmed") ? (
+          extra={activeTab === "items" && (purchaseOrder.status === "draft" || purchaseOrder.status === "confirmed") && items.every((item) => !item.status || item.status === purchaseOrder.status) ? (
             <button type="button" onClick={() => { startEditingDetails(); setActiveTab("details"); }} className="text-xs font-medium text-primary hover:underline">Edit products</button>
           ) : activeTab === "details" && !editingDetails ? (
             <button type="button" onClick={startEditingDetails} className="text-xs font-medium text-primary hover:underline">Edit details</button>
@@ -341,41 +347,75 @@ export default function PurchaseOrderDetail({ purchaseOrderId }: PurchaseOrderDe
         />
 
         {activeTab === "items" && (
-          <section className="flex flex-col rounded-lg border border-border bg-card overflow-hidden min-h-[320px]">
-            <div className="flex-1 overflow-x-auto">
-              <PaginatedTable className="border-0 rounded-none"><table className={`w-full ${hasForeignSourceCost ? "min-w-[850px]" : "min-w-[690px]"} text-left text-sm`}>
-                <thead className="border-b border-border bg-muted text-xs text-muted-foreground">
-                  <tr>
-                    <th className="px-4 py-2 font-medium">Product</th>
-                    <th className="px-4 py-2 text-right font-medium">Ordered</th>
-                    <th className="px-4 py-2 text-right font-medium">Received</th>
-                    {hasForeignSourceCost && <th className="px-4 py-2 text-right font-medium">Source Cost</th>}
-                    <th className="px-4 py-2 text-right font-medium">Landed Unit Cost (AUD)</th>
-                    <th className="px-4 py-2 text-right font-medium">Shipping (AUD)</th>
-                    <th className="px-4 py-2 text-right font-medium">Line Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {items.map((item) => (
-                    <tr key={item.id} className="hover:bg-muted/50 transition-colors">
-                      <td className="px-4 py-2.5">
-                        <Link href={`/inventory/${item.product_id}`} className="font-medium text-primary hover:underline">{item.product?.name ?? item.product_id}</Link>
-                        {item.product?.category && <span className="ml-2 text-xs text-muted-foreground/60">{item.product.category}</span>}
-                      </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{item.quantity_ordered}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{item.quantity_received}</td>
-                      {hasForeignSourceCost && <td className="px-4 py-2.5 text-right tabular-nums">
-                        <div>{item.source_currency ?? "AUD"} ${fixed(item.source_unit_cost ?? item.unit_cost)}</div>
-                        {(item.source_currency ?? "AUD") !== "AUD" && item.fx_rate && <div className="text-xs text-muted-foreground">Rate {fixed(item.fx_rate, 6)}</div>}
-                      </td>}
-                      <td className="px-4 py-2.5 text-right tabular-nums">AUD ${fixed(item.landed_unit_cost ?? item.unit_cost)}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">${fixed(item.shipping_cost)}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums font-medium">${fixed(item.quantity_ordered * (item.landed_unit_cost ?? item.unit_cost))}</td>
+          <section className="@container flex min-h-[320px] flex-col overflow-hidden rounded-lg border border-border bg-card">
+            <div className="min-w-0 flex-1">
+              <PaginatedTable className="rounded-none border-0">
+                <table role="table" className="block w-full wrap-anywhere text-left text-sm @min-[34rem]:table @min-[34rem]:table-fixed">
+                  <thead role="rowgroup" className="sr-only border-b border-border bg-muted text-xs text-muted-foreground @min-[34rem]:not-sr-only @min-[34rem]:table-header-group">
+                    <tr role="row">
+                      <th scope="col" className="w-[25%] px-2 py-2 font-medium">Product</th>
+                      <th scope="col" className="w-16 px-2 py-2 text-center font-medium">Ordered</th>
+                      <th scope="col" className="px-2 py-2 text-center font-medium">Source Cost</th>
+                      <th scope="col" className="px-2 py-2 text-center font-medium">Landed Unit Cost (AUD)</th>
+                      <th scope="col" className="px-2 py-2 text-center font-medium">Shipping (AUD)</th>
+                      <th scope="col" className="px-2 py-2 text-center font-medium">Line Total</th>
+                      <th scope="col" className="w-28 px-3 py-2 text-center font-medium">Status</th>
                     </tr>
-                  ))}
-                  {items.length === 0 && <tr><td colSpan={hasForeignSourceCost ? 7 : 6} className="px-4 py-6 text-center text-muted-foreground/60">No items</td></tr>}
-                </tbody>
-              </table></PaginatedTable>
+                  </thead>
+                  <tbody role="rowgroup" className="block divide-y divide-border @min-[34rem]:table-row-group">
+                    {items.map((item) => (
+                      <tr key={item.id} role="row" className="grid grid-cols-2 items-center gap-2 px-3 py-2.5 hover:bg-muted/50 @min-[25rem]:grid-cols-3 @min-[34rem]:table-row">
+                        <td role="cell" className="col-span-2 @min-[15rem]:col-span-1 @min-[25rem]:col-span-2 @min-[34rem]:px-2 @min-[34rem]:py-2.5">
+                          <Link href={`/inventory/${item.product_id}`} className="font-medium text-primary hover:underline">{item.product?.name ?? item.product_id}</Link>
+                          {item.product?.category && <div className="text-xs text-muted-foreground">{item.product.category}</div>}
+                        </td>
+                        <td role="cell" className={itemValueCellClass}>
+                          <span aria-hidden="true" className={itemLabelClass}>Ordered</span>
+                          {item.quantity_ordered}
+                        </td>
+                        <td role="cell" className={itemValueCellClass}>
+                          <span aria-hidden="true" className={itemLabelClass}>Source Cost</span>
+                          {item.source_currency ?? "AUD"} ${fixed(item.source_unit_cost ?? item.unit_cost)}
+                        </td>
+                        <td role="cell" className={itemValueCellClass}>
+                          <span aria-hidden="true" className={itemLabelClass}>Landed Unit Cost (AUD)</span>
+                          ${fixed(item.landed_unit_cost ?? item.unit_cost)}
+                        </td>
+                        <td role="cell" className={itemValueCellClass}>
+                          <span aria-hidden="true" className={itemLabelClass}>Shipping (AUD)</span>
+                          ${fixed(item.shipping_cost)}
+                        </td>
+                        <td role="cell" className={`${itemValueCellClass} font-medium`}>
+                          <span aria-hidden="true" className={itemLabelClass}>Line Total</span>
+                          ${fixed(item.quantity_ordered * (item.landed_unit_cost ?? item.unit_cost))}
+                        </td>
+                        <td role="cell" className="col-span-2 min-w-0 text-center @min-[15rem]:col-span-1 @min-[15rem]:col-start-2 @min-[15rem]:row-start-1 @min-[25rem]:col-start-3 @min-[34rem]:px-3 @min-[34rem]:py-2.5">
+                          <OrderLineStatus
+                            kind="purchase"
+                            status={item.status ?? purchaseOrder.status}
+                            productName={item.product?.name ?? item.product_id}
+                            onUpdate={async (status) => {
+                              const result = await AetherClient.updateOrderLineStatus("purchase", purchaseOrder.id, item.id, status);
+                              if (status === "in transit" && result.changed_items > 0 && purchaseOrder.fulfillment_type === "warehouse") {
+                                await openAllocationPreview(purchaseOrder.id);
+                              } else if (result.reallocations?.length) {
+                                setDialogData({ type: "receive", result: {
+                                  message: "Purchase line received",
+                                  lots_received: result.lots_received ?? 0,
+                                  reallocations: result.reallocations,
+                                } });
+                              }
+                              await invalidatePurchaseOrderInventoryEffects(invalidate);
+                              toast(`${item.product?.name ?? "Purchase line"} → ${status}`);
+                            }}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                    {items.length === 0 && <tr role="row" className="block @min-[34rem]:table-row"><td role="cell" colSpan={7} className="block px-4 py-6 text-center text-muted-foreground/60 @min-[34rem]:table-cell">No items</td></tr>}
+                  </tbody>
+                </table>
+              </PaginatedTable>
             </div>
             <div className="mt-auto border-t border-border bg-muted/30 px-4 py-2">
               <dl className="ml-auto w-56 space-y-1 text-sm">

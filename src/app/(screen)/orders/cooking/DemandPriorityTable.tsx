@@ -13,7 +13,7 @@ import SaleOrderExpandedDetails from "@/components/common/orders/SaleOrderExpand
 import MetricCard from "@/components/common/MetricCard";
 import MetricCardRow from "@/components/common/MetricCardRow";
 import { Tooltip } from "@/components/ui/tooltip";
-import { allocationLabel, isActiveSaleOrderStatus } from "@/lib/utils";
+import { allocationLabel } from "@/lib/utils";
 import ErrorBlock from "@/components/ui/error-block";
 import { CircleAlert, CircleCheck, CircleDollarSign, Info, TriangleAlert } from "lucide-react";
 import type { SaleOrder } from "@/types";
@@ -223,9 +223,9 @@ export default function DemandPriorityTable() {
 
   const lines = useMemo<DemandPriorityLine[]>(() => {
     return (data ?? [])
-      .filter((order) => isActiveSaleOrderStatus(order.status))
+      .filter((order) => order.status === "open")
       .map((order) => {
-        const items = order.items ?? [];
+        const items = (order.items ?? []).filter((item) => (item.status ?? order.status) === "open");
         const totalQuantity = items.reduce((sum, item) => sum + item.quantity, 0);
         const orderDaysPast = daysPast(order.order_date);
         const orderAgePoints = agePoints(orderDaysPast);

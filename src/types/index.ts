@@ -84,6 +84,7 @@ export interface PurchaseOrder {
 
 export interface PurchaseOrderItem {
   id: string;
+  status?: string;
   purchase_order_id: string;
   product_id: string;
   quantity_ordered: number;
@@ -154,6 +155,7 @@ export interface SaleOrder {
 
 export interface SaleOrderItem {
   id: string;
+  status?: string;
   sale_order_id: string;
   product_id: string;
   quantity: number;
