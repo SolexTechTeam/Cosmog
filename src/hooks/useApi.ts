@@ -16,6 +16,7 @@ export function useApi<T>(
   return {
     data: query.data ?? null,
     loading: query.isLoading,
+    fetching: query.isFetching,
     error: query.error?.message ?? null,
     refetch: query.refetch,
   };

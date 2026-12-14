@@ -51,7 +51,7 @@ export interface ShipmentShortfall {
 }
 
 export class AetherRequestError extends Error {
-  constructor(message: string, readonly shipmentShortfalls: ShipmentShortfall[]) {
+  constructor(message: string, readonly shipmentShortfalls: ShipmentShortfall[], readonly code?: string) {
     super(message);
   }
 }
@@ -83,7 +83,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
         typeof line.quantity_required === "number" &&
         typeof line.quantity_allocated_on_hand === "number")
       : [];
-    throw new AetherRequestError(body.error || `API error: ${res.status}`, shortfalls);
+    throw new AetherRequestError(body.error || `API error: ${res.status}`, shortfalls, body.code);
   }
 
   if (res.status === 204) return undefined as T;
@@ -298,6 +298,7 @@ export class AetherClient {
     fulfillment_type?: string;
     notes?: string;
     source_currency?: string;
+    expected_fx_rate?: number;
     shipping_details?: string;
     shipping_cost?: number;
   }): Promise<PurchaseOrder> {
@@ -583,7 +584,7 @@ export class AetherClient {
     return request("/api/pricing-config", { method: "PATCH", body: JSON.stringify(data) });
   }
 
-  static getFxRate(from: string, to: string): Promise<{ from: string; to: string; rate: number }> {
-    return request(`/api/fx-rate?from=${from}&to=${to}`);
+  static getFxRate(from: string, to: string): Promise<{ from: string; to: string; rate: number; fetched_at: string | null }> {
+    return request(`/api/fx-rate${buildQuery({ from, to })}`);
   }
 }

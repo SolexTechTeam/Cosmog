@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { FileText } from "lucide-react";
-import { AetherClient } from "@/lib/aether-client";
+import { useEffect, useMemo, useState } from "react";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FileText, LoaderCircle } from "lucide-react";
+import { AetherClient, AetherRequestError } from "@/lib/aether-client";
 import { useApi, queryKeys } from "@/hooks/useApi";
 import { useLookup } from "@/hooks/useLookup";
 import { Dialog } from "@/components/ui/dialog";
@@ -34,6 +35,20 @@ interface CreatePurchaseOrderDialogProps {
 }
 
 const stepTitles = ["Supplier & order", "Sales orders & items", "Review"];
+const fxCacheMs = 30 * 60_000;
+
+const purchaseFxQuery = queryOptions({
+  queryKey: queryKeys.fxRate("SGD", "AUD"),
+  queryFn: () => AetherClient.getFxRate("SGD", "AUD"),
+  staleTime: ({ state }) => {
+    const fetchedAt = Date.parse(state.data?.fetched_at ?? "");
+    return Number.isFinite(fetchedAt) ? Math.max(0, fetchedAt + fxCacheMs - state.dataUpdatedAt) : 0;
+  },
+  gcTime: fxCacheMs,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+  retry: false,
+});
 
 export default function CreatePurchaseOrderDialog({
   onClose,
@@ -47,10 +62,6 @@ export default function CreatePurchaseOrderDialog({
   const { data: fetchedProducts, refetch: refetchProducts } = useApi<Product[]>([...queryKeys.products], () => AetherClient.getProducts());
   const { data: fetchedSaleOrders } = useApi<SaleOrder[]>([...queryKeys.saleOrders], () => AetherClient.getSaleOrders());
   const { options: fulfillmentOptions } = useLookup("po_fulfillment_type");
-  const { data: fxData } = useApi<{ from: string; to: string; rate: number }>(
-    [...queryKeys.fxRate("SGD", "AUD")],
-    () => AetherClient.getFxRate("SGD", "AUD"),
-  );
 
   const [activeStep, setActiveStep] = useState(0);
   const [supplierId, setSupplierId] = useState("");
@@ -76,7 +87,6 @@ export default function CreatePurchaseOrderDialog({
   const suppliers = fetchedSuppliers ?? [];
   const products = useMemo(() => fetchedProducts ?? [], [fetchedProducts]);
   const existingCategories = useMemo(() => Array.from(new Set(products.map((product) => product.category))).sort(), [products]);
-  const fxRate = fxData?.rate ?? null;
   const saleOrders = useMemo(() => (fetchedSaleOrders ?? []).filter((saleOrder) => (
     (saleOrder.status === "open" || saleOrder.status === "shipped")
     && (fulfillmentType === "direct_delivery"
@@ -86,6 +96,28 @@ export default function CreatePurchaseOrderDialog({
   const totalPayableSgd = lines.reduce((sum, line) => sum
     + (Number(line.quantity_ordered) || 0) * (Number(line.unit_cost) || 0)
     + (Number(line.shipping_cost) || 0), 0);
+  const invoiceAmount = Math.round((totalPayableSgd + Number.EPSILON) * 100) / 100;
+  const hasCompleteLines = lines.length > 0 && lines.every((line) => (
+    line.product_id
+    && Number.isInteger(Number(line.quantity_ordered))
+    && Number(line.quantity_ordered) >= 1
+    && Number.isFinite(Number(line.unit_cost))
+    && Number(line.unit_cost) >= 0
+    && line.unit_cost.trim() !== ""
+    && Number.isFinite(Number(line.shipping_cost))
+    && Number(line.shipping_cost) >= 0
+  ));
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    void queryClient.prefetchQuery(purchaseFxQuery);
+  }, [queryClient]);
+
+  const { data: fxData, isFetching: fetchingFx, error: fxRequestError, refetch: refetchFx } = useQuery({
+    ...purchaseFxQuery,
+    enabled: activeStep === 2 && invoiceAmount > 0 && !createdOrder,
+  });
+  const fxError = fxRequestError?.message;
+  const fxRate = invoiceAmount === 0 ? 1 : fetchingFx || fxError ? null : fxData?.rate ?? null;
 
   function updateLine(index: number, changes: Partial<PurchaseLine>) {
     setLines((current) => current.map((line, lineIndex) => lineIndex === index ? { ...line, ...changes } : line));
@@ -149,16 +181,7 @@ export default function CreatePurchaseOrderDialog({
     if (step === 0 && (!supplierId || !orderDate)) return "Choose a supplier and order date to continue.";
     if (step === 1) {
       if (lines.length === 0) return "Add at least one item to the purchase order.";
-      if (lines.some((line) => (
-        !line.product_id
-        || !Number.isInteger(Number(line.quantity_ordered))
-        || Number(line.quantity_ordered) < 1
-        || !Number.isFinite(Number(line.unit_cost))
-        || Number(line.unit_cost) < 0
-        || line.unit_cost.trim() === ""
-        || !Number.isFinite(Number(line.shipping_cost))
-        || Number(line.shipping_cost) < 0
-      ))) return "Complete each item line or remove any empty rows.";
+      if (!hasCompleteLines || !Number.isFinite(invoiceAmount)) return "Complete each item line or remove any empty rows.";
       if (lines.some(({ gst_percent }) => {
         const gst = Number(gst_percent);
         return !gst_percent.trim() || !Number.isFinite(gst) || gst < 0 || gst > 100 || Math.round(gst * 100) / 100 !== gst;
@@ -192,7 +215,7 @@ export default function CreatePurchaseOrderDialog({
       continueToNextStep();
       return;
     }
-    if (createdOrder || saving) return;
+    if (createdOrder || saving || fetchingFx || fxRate === null) return;
 
     const validationError = validateStep(0) ?? validateStep(1);
     if (validationError) {
@@ -216,6 +239,7 @@ export default function CreatePurchaseOrderDialog({
         order_date: orderDate,
         ...(notes.trim() ? { notes: notes.trim() } : {}),
         source_currency: "SGD",
+        expected_fx_rate: fxRate,
         items: normalizedLines,
       });
 
@@ -238,6 +262,9 @@ export default function CreatePurchaseOrderDialog({
       onCreated();
     } catch (caughtError) {
       setError(caughtError instanceof Error ? caughtError.message : "Unable to create purchase order.");
+      if (caughtError instanceof AetherRequestError && caughtError.code === "fx_rate_changed") {
+        void refetchFx();
+      }
     } finally {
       setSaving(false);
     }
@@ -273,15 +300,6 @@ export default function CreatePurchaseOrderDialog({
       setLinkedSaleOrderIds, setLines, updateLine, setNewProduct, setShowProductForm, addProduct,
     },
   };
-  const reviewStepProps = {
-    data: {
-      supplier: suppliers.find((supplier) => supplier.id === supplierId), fulfillmentType, orderDate,
-      linkedSaleOrders: saleOrders.filter((saleOrder) => linkedSaleOrderIds.includes(saleOrder.id)),
-      products, lines, notes, fxRate,
-    },
-    actions: { setNotes },
-  };
-
   return (
     <Dialog
       compact
@@ -301,9 +319,32 @@ export default function CreatePurchaseOrderDialog({
         <section hidden={activeStep !== 1} aria-label="Sales orders and items" className="min-w-0">
           <ItemsAndLinksStep {...itemsStepProps} />
         </section>
-        <section hidden={activeStep !== 2} aria-label="Review and costs" className="min-w-0">
-          <ReviewAndCostsStep {...reviewStepProps} />
-        </section>
+        {activeStep === 2 && (
+          <section aria-label="Review and costs" className="min-w-0">
+            {fxRate !== null ? (
+              <ReviewAndCostsStep
+                data={{
+                  supplier: suppliers.find((supplier) => supplier.id === supplierId), fulfillmentType, orderDate,
+                  linkedSaleOrders: saleOrders.filter((saleOrder) => linkedSaleOrderIds.includes(saleOrder.id)),
+                  products, lines, notes, fxRate, fxFetchedAt: fxData?.fetched_at ?? null,
+                }}
+                actions={{ setNotes }}
+              />
+            ) : fetchingFx || !fxError ? (
+              <div role="status" className="flex min-h-56 items-center justify-center gap-3 text-sm text-muted-foreground">
+                <LoaderCircle aria-hidden="true" className="size-5 animate-spin text-primary motion-reduce:animate-none" />
+                Fetching Airwallex rate…
+              </div>
+            ) : (
+              <div className="flex min-h-56 flex-col items-center justify-center gap-3 px-4 text-center text-sm">
+                <p role="alert" className="text-destructive">{fxError}</p>
+                <button type="button" onClick={() => { void refetchFx(); }} className="rounded-md border border-border px-3 py-2 font-medium hover:bg-muted">
+                  Retry FX rate
+                </button>
+              </div>
+            )}
+          </section>
+        )}
 
         {createdOrder && (
           <div className="mt-5 rounded-lg border border-emerald-500/30 bg-emerald-50/50 p-4">
@@ -320,13 +361,14 @@ export default function CreatePurchaseOrderDialog({
             activeStep={activeStep}
             totalSteps={stepTitles.length}
             saving={saving}
-          totalPayableSgd={totalPayableSgd}
-          fxRate={fxRate}
-          onBack={goBack}
-          onCancel={closeDialog}
-          onNext={continueToNextStep}
-          onSave={() => { void createOrder(); }}
-        />
+            saveDisabled={fxRate === null}
+            totalPayableSgd={totalPayableSgd}
+            fxRate={fxRate}
+            onBack={goBack}
+            onCancel={closeDialog}
+            onNext={continueToNextStep}
+            onSave={() => { void createOrder(); }}
+          />
         )}
       </form>
     </Dialog>

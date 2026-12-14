@@ -249,7 +249,8 @@ interface ReviewStepData {
   products: Product[];
   lines: PurchaseLine[];
   notes: string;
-  fxRate: number | null;
+  fxRate: number;
+  fxFetchedAt: string | null;
 }
 
 interface ReviewStepActions {
@@ -289,7 +290,18 @@ export function ReviewAndCostsStep({ data, actions }: { data: ReviewStepData; ac
               </div>
             </details>
             <div className="mt-auto pt-1">
-              <CostSummary itemsSgd={itemsSgd} freightSgd={freightSgd} gstSgd={gstSgd} fxRate={data.fxRate} />
+              <CostSummary
+                itemsSgd={itemsSgd}
+                freightSgd={freightSgd}
+                gstSgd={gstSgd}
+                fxRate={data.fxRate}
+                fxStatus={data.fxFetchedAt && (
+                  <div className="space-y-1 text-xs">
+                    <p className="font-semibold text-emerald-700">1 SGD = {data.fxRate.toFixed(3)} AUD</p>
+                    <p className="text-muted-foreground">Airwallex estimate · {new Date(data.fxFetchedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</p>
+                  </div>
+                )}
+              />
             </div>
           </aside>
         </div>
@@ -360,9 +372,7 @@ function LineItemSummary({ lines, products }: { lines: ReviewLine[]; products: P
   );
 }
 
-function CostSummary({ itemsSgd, freightSgd, gstSgd, fxRate }: { itemsSgd: number; freightSgd: number; gstSgd: number; fxRate: number | null }) {
-  const currency = fxRate ? "AUD" : "SGD";
-  const multiplier = fxRate ?? 1;
+function CostSummary({ itemsSgd, freightSgd, gstSgd, fxRate, fxStatus }: { itemsSgd: number; freightSgd: number; gstSgd: number; fxRate: number; fxStatus: ReactNode }) {
   const totalSgd = itemsSgd + freightSgd + gstSgd;
   const rows = [
     { label: "Items subtotal", value: itemsSgd },
@@ -371,14 +381,14 @@ function CostSummary({ itemsSgd, freightSgd, gstSgd, fxRate }: { itemsSgd: numbe
   ];
   return (
     <section className="overflow-hidden rounded-lg border border-[#dfe6ef] bg-white" aria-label="Purchase order cost summary">
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#dfe6ef] bg-[#f5f8fc] px-4 py-3">
+      <div className="space-y-2 border-b border-[#dfe6ef] bg-[#f5f8fc] px-4 py-3">
         <h3 className="text-xs font-semibold uppercase tracking-wide">Cost summary</h3>
-        {fxRate && <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700">1 SGD = {fxRate.toFixed(4)} AUD</span>}
+        {fxStatus}
       </div>
       <dl className="space-y-2 px-4 py-4 text-sm">
-        {rows.map((row) => <div key={row.label} className="flex justify-between gap-3"><dt className="text-muted-foreground">{row.label} ({currency})</dt><dd className="tabular-nums">{currency} {(row.value * multiplier).toFixed(2)}</dd></div>)}
+        {rows.map((row) => <div key={row.label} className="flex justify-between gap-3"><dt className="text-muted-foreground">{row.label} (AUD)</dt><dd className="tabular-nums">AUD {(row.value * fxRate).toFixed(2)}</dd></div>)}
         <div className="-mx-4 mt-3 border-t border-[#eee4da] bg-[#fff8f1] px-4 py-4">
-          <div className="flex items-baseline justify-between gap-3 font-semibold"><dt className="text-xs uppercase tracking-wide text-[#7c4a27]">Total Landed Cost ({currency})</dt><dd className="shrink-0 text-lg tabular-nums text-primary">{(totalSgd * multiplier).toFixed(2)}</dd></div>
+          <div className="flex items-baseline justify-between gap-3 font-semibold"><dt className="text-xs uppercase tracking-wide text-[#7c4a27]">Total Landed Cost (AUD)</dt><dd className="shrink-0 text-lg tabular-nums text-primary">{(totalSgd * fxRate).toFixed(2)}</dd></div>
         </div>
       </dl>
     </section>

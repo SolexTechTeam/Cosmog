@@ -132,7 +132,7 @@ export default function CreateSaleOrderDialog({ onClose, onCreated, initialItems
   const { data: pricePreview, loading: loadingPriceSuggestions, error: priceLookupError } = useApi(
     [...queryKeys.salePriceSuggestions, JSON.stringify(pricingItems), ...pricingPoIds],
     () => AetherClient.getSalePriceSuggestions(pricingItems, pricingPoIds),
-    { enabled: useWarehousePrices && pricingItems.length > 0 },
+    { enabled: useWarehousePrices && pricingItems.length > 0, retry: false },
   );
 
   const suggestionsByLine = new Map(
