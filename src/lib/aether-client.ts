@@ -8,9 +8,13 @@ import type {
   PurchaseOrder,
   PurchaseOrderItem,
   SaleOrder,
+  SaleOrderReport,
+  SaleOrderActivity,
+  SaleOrderReportView,
   SaleOrderPoLink,
   InventorySummary,
   StockStatus,
+  SalePricePreview,
   DemandPriority,
   InventoryLot,
   InventoryAllocationRecord,
@@ -43,6 +47,18 @@ import type {
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://aether-jbtk.onrender.com";
 
+export interface ShipmentShortfall {
+  product_name: string;
+  quantity_required: number;
+  quantity_allocated_on_hand: number;
+}
+
+export class AetherRequestError extends Error {
+  constructor(message: string, readonly shipmentShortfalls: ShipmentShortfall[], readonly code?: string) {
+    super(message);
+  }
+}
+
 async function getAuthHeaders(): Promise<Record<string, string>> {
   const { data } = await getSupabaseBrowser().auth.getSession();
   const token = data.session?.access_token;
@@ -64,11 +80,21 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `API error: ${res.status}`);
+    const shortfalls: ShipmentShortfall[] = Array.isArray(body.shortfalls)
+      ? body.shortfalls.filter((line: Partial<ShipmentShortfall> | null) =>
+        typeof line?.product_name === "string" &&
+        typeof line.quantity_required === "number" &&
+        typeof line.quantity_allocated_on_hand === "number")
+      : [];
+    throw new AetherRequestError(body.error || `API error: ${res.status}`, shortfalls, body.code);
   }
 
   if (res.status === 204) return undefined as T;
   return res.json();
+}
+
+function idempotencyHeaders(key?: string): Record<string, string> {
+  return key ? { "Idempotency-Key": key } : {};
 }
 
 function buildQuery(params: Record<string, string | number | boolean | undefined>): string {
@@ -275,14 +301,15 @@ export class AetherClient {
   static createPurchaseOrder(data: {
     supplier_id: string;
     order_date: string;
-    items: { product_id: string; quantity_ordered: number; unit_cost: number; shipping_cost?: number }[];
+    items: { product_id: string; quantity_ordered: number; unit_cost: number; shipping_cost?: number; gst_percent?: number }[];
     fulfillment_type?: string;
     notes?: string;
     source_currency?: string;
+    expected_fx_rate?: number;
     shipping_details?: string;
     shipping_cost?: number;
-  }): Promise<PurchaseOrder> {
-    return request("/api/purchase-orders", { method: "POST", body: JSON.stringify(data) });
+  }, idempotencyKey?: string): Promise<PurchaseOrder> {
+    return request("/api/purchase-orders", { method: "POST", body: JSON.stringify(data), headers: idempotencyHeaders(idempotencyKey) });
   }
 
   static updatePurchaseOrder(id: string, data: Record<string, unknown>): Promise<PurchaseOrder> {
@@ -321,6 +348,21 @@ export class AetherClient {
     return request(`/api/sale-orders${buildQuery({ status: params?.status, payment_status: params?.payment_status, owner_id: params?.owner_id })}`);
   }
 
+  static getSaleOrderReport(view: SaleOrderReportView, page: number, month?: string): Promise<SaleOrderReport> {
+    return request(`/api/sale-orders/report${buildQuery({ view, page, month })}`);
+  }
+
+  static getSaleOrderActivity(month: string): Promise<SaleOrderActivity> {
+    return request(`/api/sale-orders/report/activity${buildQuery({ month })}`);
+  }
+
+  static verifySaleOrderCloseDate(id: string, closeDate: string): Promise<void> {
+    return request(`/api/sale-orders/${id}/close-date`, {
+      method: "PATCH",
+      body: JSON.stringify({ close_date: closeDate }),
+    });
+  }
+
   static getSaleOrder(id: string): Promise<SaleOrder> {
     return request(`/api/sale-orders/${id}`);
   }
@@ -339,8 +381,17 @@ export class AetherClient {
     shipping_details?: string;
     payment_notes?: string;
     notes?: string;
-  }): Promise<SaleOrder & { stock_warnings?: unknown[] }> {
-    return request("/api/sale-orders", { method: "POST", body: JSON.stringify(data) });
+  }, idempotencyKey?: string): Promise<SaleOrder & { stock_warnings?: unknown[] }> {
+    return request("/api/sale-orders", { method: "POST", body: JSON.stringify(data), headers: idempotencyHeaders(idempotencyKey) });
+  }
+
+  static replaceSaleOrderItems(saleOrderId: string, items: {
+    id?: string;
+    product_id: string;
+    quantity: number;
+    unit_price: number;
+  }[]): Promise<SaleOrder> {
+    return request(`/api/sale-orders/${saleOrderId}/items`, { method: "PUT", body: JSON.stringify({ items }) });
   }
 
   static updateSaleOrder(id: string, data: Record<string, unknown>): Promise<SaleOrder> {
@@ -371,6 +422,13 @@ export class AetherClient {
 
   static getStockStatus(): Promise<StockStatus[]> {
     return request("/api/inventory/stock-status");
+  }
+
+  static getSalePriceSuggestions(items: { product_id: string; quantity: number }[], linkedPoIds: string[]): Promise<SalePricePreview> {
+    return request("/api/inventory/sale-price-suggestions", {
+      method: "POST",
+      body: JSON.stringify({ items: items.map(({ product_id, quantity }) => ({ product_id, quantity })), linked_po_ids: linkedPoIds }),
+    });
   }
 
   static getDemandPriority(): Promise<DemandPriority[]> {
@@ -415,6 +473,15 @@ export class AetherClient {
     return request("/api/inventory/transform", { method: "POST", body: JSON.stringify(data) });
   }
 
+  static updateOrderLineStatus(
+    kind: "purchase" | "sale", orderId: string, itemId: string, status: string,
+  ): Promise<{ status: string; changed_items: number; lots_received?: number; reallocations?: ReceivePoResponse["reallocations"] }> {
+    return request(`/api/${kind}-orders/${orderId}/items/${itemId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+  }
+
   static confirmPurchaseOrder(purchaseOrderId: string): Promise<ConfirmPoResponse> {
     return request("/api/inventory/confirm-po", { method: "POST", body: JSON.stringify({ purchase_order_id: purchaseOrderId }) });
   }
@@ -429,7 +496,7 @@ export class AetherClient {
 
   static cancelPurchaseOrder(purchaseOrderId: string): Promise<{
     purchase_order_id: string;
-    status: "cancelled";
+    status: string;
     already_cancelled: boolean;
     lots_cancelled: number;
     quantity_reversed: number;
@@ -495,7 +562,7 @@ export class AetherClient {
     return request("/api/inventory/fulfill", { method: "POST", body: JSON.stringify({ sale_order_id: saleOrderId }) });
   }
 
-  static releaseSaleOrder(saleOrderId: string): Promise<void> {
+  static releaseSaleOrder(saleOrderId: string): Promise<{ status?: string }> {
     return request("/api/inventory/release", { method: "POST", body: JSON.stringify({ sale_order_id: saleOrderId }) });
   }
 
@@ -548,7 +615,7 @@ export class AetherClient {
     return request("/api/pricing-config", { method: "PATCH", body: JSON.stringify(data) });
   }
 
-  static getFxRate(from: string, to: string): Promise<{ from: string; to: string; rate: number }> {
-    return request(`/api/fx-rate?from=${from}&to=${to}`);
+  static getFxRate(from: string, to: string): Promise<{ from: string; to: string; rate: number; fetched_at: string | null }> {
+    return request(`/api/fx-rate${buildQuery({ from, to })}`);
   }
 }

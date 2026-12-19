@@ -4,15 +4,28 @@ import { useState } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { ChevronDown, PackagePlus, Plus, Trash2 } from "lucide-react";
 import CustomerAddressFields from "@/components/common/CustomerAddressFields";
+import { ConvertProductsButton } from "@/components/common/TransformProductDialog";
 import { CategoryComboBox } from "@/components/ui/category-combobox";
 import { Input, TextArea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import type { Customer, CustomerAddress, Product, PricingConfig, Profile, PurchaseOrder, StockStatus } from "@/types";
+import type { Customer, CustomerAddress, Product, Profile, PurchaseOrder, SalePriceSuggestion, StockStatus } from "@/types";
 
 export interface SaleLine {
   product_id: string;
   quantity: string;
   unit_price: string;
+}
+
+export type SaleLineDraft = Omit<SaleLine, "unit_price"> & {
+  unit_price?: string;
+  markupPercent?: string;
+};
+
+export interface PricedSaleLine extends SaleLine {
+  markupPercent: string;
+  priceSuggestion?: SalePriceSuggestion;
+  costLookupPending: boolean;
+  costLookupFailed: boolean;
 }
 
 export interface NewCustomer {
@@ -166,9 +179,8 @@ interface ItemsStepData {
   purchaseOrders: PurchaseOrder[];
   linkedPoIds: string[];
   products: Product[];
-  lines: SaleLine[];
+  lines: PricedSaleLine[];
   stockByProductId: Map<string, StockStatus>;
-  pricingConfig?: PricingConfig | null;
   newProduct: NewProduct;
   existingCategories: string[];
   showProductForm: boolean;
@@ -177,8 +189,8 @@ interface ItemsStepData {
 
 interface ItemsStepActions {
   setLinkedPoIds: Dispatch<SetStateAction<string[]>>;
-  setLines: Dispatch<SetStateAction<SaleLine[]>>;
-  updateLine: (index: number, changes: Partial<SaleLine>) => void;
+  setLines: Dispatch<SetStateAction<SaleLineDraft[]>>;
+  updateLine: (index: number, changes: Partial<SaleLineDraft>) => void;
   setNewProduct: Dispatch<SetStateAction<NewProduct>>;
   setShowProductForm: Dispatch<SetStateAction<boolean>>;
   addProduct: () => void;
@@ -186,6 +198,7 @@ interface ItemsStepActions {
 
 export function SalesOrderItemsStep({ data, actions }: { data: ItemsStepData; actions: ItemsStepActions }) {
   const [poSearch, setPoSearch] = useState("");
+  const selectedLines = data.lines.filter((line) => line.product_id);
   const linkedOrders = data.purchaseOrders.filter((order) => data.linkedPoIds.includes(order.id));
   const matches = data.purchaseOrders.filter((order) => (
     !data.linkedPoIds.includes(order.id)
@@ -212,9 +225,14 @@ export function SalesOrderItemsStep({ data, actions }: { data: ItemsStepData; ac
           </span>
         ))}</div>}
         <div className="relative">
-          <Field label="Search purchase orders" htmlFor="so-po-search">
-            <Input id="so-po-search" placeholder="Search by PO number or supplier" value={poSearch} onChange={(event) => setPoSearch(event.target.value)} className={inputClass} />
-          </Field>
+          <Input
+            id="so-po-search"
+            aria-label="Search purchase orders"
+            placeholder="Search by PO number or supplier"
+            value={poSearch}
+            onChange={(event) => setPoSearch(event.target.value)}
+            className={inputClass}
+          />
           {poSearch && <div className="absolute z-20 mt-1 max-h-52 w-full overflow-y-auto rounded-md border border-border bg-background p-1 shadow-lg">
             {matches.length > 0 ? matches.map((order) => (
               <button key={order.id} type="button" onClick={() => { toggleLinkedPo(order.id); setPoSearch(""); }} className="flex w-full flex-col rounded px-3 py-2 text-left text-sm hover:bg-muted sm:flex-row sm:items-center sm:justify-between">
@@ -227,25 +245,30 @@ export function SalesOrderItemsStep({ data, actions }: { data: ItemsStepData; ac
       </section>
 
       <section className="space-y-3" aria-labelledby="so-items-heading">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1">
             <h3 id="so-items-heading" className="text-sm font-semibold">Sales order items</h3>
-            <p className="mt-1 text-xs text-muted-foreground">Sale prices are entered in AUD. Selecting a product suggests a price using cost and margin.</p>
           </div>
-          <div className="flex shrink-0 flex-wrap gap-2 sm:flex-nowrap">
-            <button type="button" onClick={() => actions.setShowProductForm((current) => !current)} aria-expanded={data.showProductForm} className="inline-flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md border border-border bg-white px-3 text-sm font-medium text-foreground hover:bg-muted">
-              <PackagePlus aria-hidden="true" className="size-4 text-primary" />
+          <div className="grid auto-cols-fr gap-2 min-[520px]:grid-flow-col">
+            {data.fulfillmentType !== "direct_to_customer" && (
+              <ConvertProductsButton
+                className="bg-white"
+                initialOutputProductId={selectedLines.length === 1 ? selectedLines[0].product_id : undefined}
+              />
+            )}
+            <button type="button" onClick={() => actions.setShowProductForm((current) => !current)} aria-expanded={data.showProductForm} className="inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-white px-3 text-xs font-semibold text-foreground hover:bg-muted">
+              <PackagePlus aria-hidden="true" className="size-3.5 text-primary" />
               {data.showProductForm ? "Close product form" : "Create product"}
             </button>
-            <button type="button" onClick={() => actions.setLines((current) => [...current, { product_id: "", quantity: "1", unit_price: "" }])} className="inline-flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md bg-primary px-3 text-sm font-semibold text-primary-foreground hover:bg-[#ea580c]">
-              <Plus aria-hidden="true" className="size-4" />
+            <button type="button" onClick={() => actions.setLines((current) => [...current, { product_id: "", quantity: "1" }])} className="inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-[#ea580c]">
+              <Plus aria-hidden="true" className="size-3.5" />
               Add line item
             </button>
           </div>
         </div>
         {data.showProductForm && <NewProductForm data={data} actions={actions} />}
         <div className="space-y-2">
-          {data.lines.map((line, index) => <SaleLineEditor key={index} index={index} line={line} products={data.products} stock={data.stockByProductId.get(line.product_id)} pricingConfig={data.pricingConfig} showStock={data.fulfillmentType !== "direct_to_customer"} onChange={actions.updateLine} onRemove={() => actions.setLines((current) => current.length > 1 ? current.filter((_, lineIndex) => lineIndex !== index) : current)} canRemove={data.lines.length > 1} />)}
+          {data.lines.map((line, index) => <SaleLineEditor key={index} index={index} line={line} products={data.products} stock={data.stockByProductId.get(line.product_id)} showStock={data.fulfillmentType !== "direct_to_customer"} onChange={actions.updateLine} onRemove={() => actions.setLines((current) => current.length > 1 ? current.filter((_, lineIndex) => lineIndex !== index) : current)} canRemove={data.lines.length > 1} />)}
         </div>
       </section>
     </section>
@@ -278,51 +301,66 @@ function NewProductForm({ data, actions }: { data: ItemsStepData; actions: Items
   );
 }
 
-function SaleLineEditor({ index, line, products, stock, pricingConfig, showStock, onChange, onRemove, canRemove }: {
+function SaleLineEditor({ index, line, products, stock, showStock, onChange, onRemove, canRemove }: {
   index: number;
-  line: SaleLine;
+  line: PricedSaleLine;
   products: Product[];
   stock?: StockStatus;
-  pricingConfig?: PricingConfig | null;
   showStock: boolean;
-  onChange: (index: number, changes: Partial<SaleLine>) => void;
+  onChange: (index: number, changes: Partial<SaleLineDraft>) => void;
   onRemove: () => void;
   canRemove: boolean;
 }) {
-  const selectedProduct = products.find((product) => product.id === line.product_id);
-  const total = Number(line.quantity) * Number(line.unit_price);
   const productId = `so-line-${index + 1}-product`;
   const quantityId = `so-line-${index + 1}-quantity`;
+  const markupId = `so-line-${index + 1}-markup`;
   const priceId = `so-line-${index + 1}-price`;
-  const suggestedPrice = stock?.avg_cost
-    ? stock.avg_cost * (pricingConfig?.margin_multiplier ?? 1.25)
-    : null;
+  const hasLandedCost = line.priceSuggestion !== undefined;
+  const cachedCost = line.priceSuggestion?.cost_source === "purchase_cost_cache";
+  let costMessage = "No History. Please enter a sale price.";
+  if (hasLandedCost) costMessage = cachedCost ? "Last Recently Seen Cost" : "Existing Landed Cost";
+  else if (line.costLookupPending) costMessage = "Checking cost history…";
+  else if (line.costLookupFailed) costMessage = "Cost lookup unavailable. Please enter a sale price.";
+  const showCostMessage = line.product_id && Number.isInteger(Number(line.quantity)) && Number(line.quantity) > 0;
 
   return (
-    <div className="grid gap-3 rounded-lg border border-border bg-white p-3 sm:grid-cols-[minmax(0,1fr)_6rem_9rem_auto] sm:items-end">
-      <Field label={`Product ${index + 1}`} htmlFor={productId}>
-        <Select id={productId} searchable required value={line.product_id} onChange={(event) => onChange(index, { product_id: event.target.value })} className={inputClass}>
-          <option value="">Choose a product</option>
-          {products.map((product) => <option key={product.id} value={product.id}>{product.name} · {product.category}</option>)}
-        </Select>
-      </Field>
-      <Field label="Quantity" htmlFor={quantityId}>
-        <Input id={quantityId} type="number" min="1" step="1" value={line.quantity} onChange={(event) => onChange(index, { quantity: event.target.value })} className={inputClass} />
-      </Field>
-      <Field label="Sale price" htmlFor={priceId}>
-        <span className="relative block">
-          <Input id={priceId} type="number" min="0" step="0.01" value={line.unit_price} onChange={(event) => onChange(index, { unit_price: event.target.value })} className={`${inputClass} pr-14`} placeholder="0.00" />
-          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-muted-foreground">AUD</span>
-        </span>
-      </Field>
-      <button type="button" onClick={onRemove} disabled={!canRemove} aria-label={`Remove item ${index + 1}`} className="inline-flex min-h-9 items-center justify-center gap-1 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 sm:mb-0.5">
-        <Trash2 aria-hidden="true" className="size-4" />
-        <span className="sm:sr-only">Remove</span>
-      </button>
-      {(selectedProduct || stock) && <div className="text-xs text-muted-foreground sm:col-span-4">
-        {selectedProduct && <p>Line total: AUD {Number.isFinite(total) ? total.toFixed(2) : "—"}{suggestedPrice ? ` · Suggested unit price AUD ${suggestedPrice.toFixed(2)}` : ""}</p>}
-        {showStock && stock && <p className="mt-1">Available: {stock.qty_available} · Incoming: {stock.qty_incoming} · {stock.stock_status}</p>}
-      </div>}
+    <div className="space-y-3 rounded-lg border border-border bg-white p-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_5rem_auto] items-end gap-3">
+        <Field label={`Product ${index + 1}`} htmlFor={productId}>
+          <Select id={productId} searchable required value={line.product_id} onChange={(event) => onChange(index, { product_id: event.target.value })} className={inputClass}>
+            <option value="">Choose a product</option>
+            {products.map((product) => <option key={product.id} value={product.id}>{product.name} · {product.category}</option>)}
+          </Select>
+        </Field>
+        <Field label="Quantity" htmlFor={quantityId}>
+          <Input id={quantityId} type="number" min="1" step="1" value={line.quantity} onChange={(event) => onChange(index, { quantity: event.target.value })} className={inputClass} />
+        </Field>
+        <button type="button" onClick={onRemove} disabled={!canRemove} aria-label={`Remove item ${index + 1}`} className="inline-flex h-9 items-center justify-center rounded-md px-2 text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40">
+          <Trash2 aria-hidden="true" className="size-4" />
+        </button>
+      </div>
+      <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3">
+        <dl className="grid gap-1.5 text-sm">
+          <dt className="font-medium">Landed cost</dt>
+          <dd className="flex h-9 items-center justify-between gap-2 rounded-md border border-input bg-muted px-3 tabular-nums">
+            {line.priceSuggestion?.landed_unit_cost.toFixed(2) ?? "—"}
+            <span className="text-xs font-semibold text-muted-foreground">AUD</span>
+          </dd>
+        </dl>
+        <Field label="Markup %" htmlFor={markupId}>
+          <Input id={markupId} type="number" min="-100" step="0.01" disabled={!hasLandedCost} value={line.markupPercent} onChange={(event) => onChange(index, { markupPercent: event.target.value })} className={inputClass} />
+        </Field>
+        <div className="col-span-2 sm:col-span-1">
+          <Field label="Sale price" htmlFor={priceId}>
+            <span className="relative block">
+              <Input id={priceId} type="number" min="0" step="0.01" disabled={line.costLookupPending} readOnly={hasLandedCost} value={line.unit_price} onChange={hasLandedCost ? undefined : (event) => onChange(index, { unit_price: event.target.value })} className={`${inputClass} pr-12 ${hasLandedCost ? "bg-muted" : ""}`} placeholder={hasLandedCost || line.costLookupPending ? "—" : "0.00"} />
+              <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-muted-foreground">AUD</span>
+            </span>
+          </Field>
+        </div>
+      </div>
+      {showCostMessage && <p role="status" className={`text-xs ${hasLandedCost || line.costLookupPending ? "text-muted-foreground" : "font-medium text-amber-800"}`} title={cachedCost ? line.priceSuggestion?.cost_source_date?.slice(0, 10) : undefined}>{costMessage}</p>}
+      {showStock && stock && <p className="text-xs text-muted-foreground">Available: {stock.qty_available} · Incoming: {stock.qty_incoming}</p>}
     </div>
   );
 }

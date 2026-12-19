@@ -32,3 +32,16 @@ export function getPurchaseOrderTransitions(status: string): PurchaseOrderStatus
 export function canTransitionPurchaseOrder(from: string, to: string): boolean {
   return getPurchaseOrderTransitions(from).includes(to as PurchaseOrderStatus);
 }
+
+
+export const purchaseOrderStatusOptions = [
+  { label: "Draft", value: "draft" }, { label: "Confirmed", value: "confirmed" },
+  { label: "In transit", value: "in transit" }, { label: "Received", value: "received" },
+  { label: "Cancelled", value: "cancelled" },
+];
+
+export const saleOrderStatusOptions = [
+  { label: "Open", value: "open" }, { label: "Shipped", value: "shipped" },
+  { label: "Completed", value: "completed" }, { label: "Cancelled", value: "cancelled" },
+  { label: "Returned", value: "returned" },
+];

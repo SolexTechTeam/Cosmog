@@ -6,6 +6,7 @@ import { useToast } from "@/components/ui/toast";
 import { AetherClient } from "@/lib/aether-client";
 import StatusBadge from "@/components/common/StatusBadge";
 import PaginatedTable from "@/components/common/PaginatedTable";
+import { ConvertProductsButton } from "@/components/common/TransformProductDialog";
 import ConfirmDialog from "@/components/ui/confirm-dialog";
 import TakeAllocationPanel from "./TakeAllocationPanel";
 import type {
@@ -284,7 +285,7 @@ export default function AllocationTab({ saleOrderId, fulfillmentType, status }: 
 
       {/* Action buttons */}
       {canAct && (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={handlePreview}
@@ -301,6 +302,14 @@ export default function AllocationTab({ saleOrderId, fulfillmentType, status }: 
           >
             Allocate Manually
           </button>
+          <ConvertProductsButton
+            initialOutputProductId={data.items.length === 1 ? data.items[0].product_id : undefined}
+            disabled={loadingPreview || allocating || allocatingManual || poolLoading}
+            onTransformed={() => {
+              setPreview(null);
+              setManualPreview(null);
+            }}
+          />
           <button
             type="button"
             onClick={() => setShowPoolConfirm(true)}

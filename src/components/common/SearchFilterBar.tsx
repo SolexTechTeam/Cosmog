@@ -16,6 +16,7 @@ interface SearchFilterBarProps {
   searchValue: string;
   onSearchChange: (value: string) => void;
   filters?: FilterConfig[];
+  searchAction?: React.ReactNode;
   trailing?: React.ReactNode;
 }
 
@@ -24,18 +25,22 @@ export default function SearchFilterBar({
   searchValue,
   onSearchChange,
   filters = [],
+  searchAction,
   trailing,
 }: SearchFilterBarProps) {
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-      <input
-        type="text"
-        aria-label={searchPlaceholder}
-        placeholder={searchPlaceholder}
-        value={searchValue}
-        onChange={(e) => onSearchChange(e.target.value)}
-        className="h-9 w-full rounded-md border border-border bg-white px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 sm:min-w-[220px] sm:flex-1"
-      />
+      <div className="flex items-center gap-2 sm:min-w-[220px] sm:flex-1">
+        <input
+          type="text"
+          aria-label={searchPlaceholder}
+          placeholder={searchPlaceholder}
+          value={searchValue}
+          onChange={(e) => onSearchChange(e.target.value)}
+          className="h-9 w-full min-w-0 rounded-md border border-border bg-white px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+        />
+        {searchAction}
+      </div>
       {filters.map((filter) => (
         <Select
           key={filter.key}

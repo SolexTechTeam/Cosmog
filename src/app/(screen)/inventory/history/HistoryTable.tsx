@@ -194,6 +194,7 @@ export default function HistoryTable() {
               { label: "Released", value: "released" },
               { label: "Shipped", value: "shipped" },
               { label: "Returned", value: "returned" },
+              { label: "Returned", value: "returned" },
               { label: "Adjustment", value: "adjustment" },
               { label: "Conversion", value: "conversion" },
             ],

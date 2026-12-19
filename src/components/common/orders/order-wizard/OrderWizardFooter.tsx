@@ -5,6 +5,7 @@ interface OrderWizardFooterProps {
   activeStep: number;
   totalSteps: number;
   saving: boolean;
+  saveDisabled?: boolean;
   fullBleed?: boolean;
   summary?: ReactNode;
   continueLabel?: string;
@@ -20,6 +21,7 @@ export function OrderWizardFooter({
   activeStep,
   totalSteps,
   saving,
+  saveDisabled = false,
   fullBleed = true,
   summary,
   continueLabel = "Continue",
@@ -45,7 +47,7 @@ export function OrderWizardFooter({
 
       <div className="ml-auto flex flex-wrap items-center justify-end gap-3 sm:gap-5">
         {isLastStep ? summary : <span className="text-xs font-medium text-muted-foreground">Step {activeStep + 1} of {totalSteps}</span>}
-        <button type="button" onClick={isLastStep ? onSave : onNext} disabled={saving} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-[#ea580c] disabled:opacity-60">
+        <button type="button" onClick={isLastStep ? onSave : onNext} disabled={saving || (isLastStep && saveDisabled)} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-[#ea580c] disabled:opacity-60">
           {isLastStep ? <Check aria-hidden="true" className="size-4" /> : null}
           {saving ? savingLabel : isLastStep ? saveLabel : continueLabel}
           {!isLastStep && <ChevronRight aria-hidden="true" className="size-4" />}

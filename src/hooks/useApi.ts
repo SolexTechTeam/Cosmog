@@ -16,6 +16,7 @@ export function useApi<T>(
   return {
     data: query.data ?? null,
     loading: query.isLoading,
+    fetching: query.isFetching,
     error: query.error?.message ?? null,
     refetch: query.refetch,
   };
@@ -31,6 +32,7 @@ export function useInvalidate() {
 
 export const queryKeys = {
   saleOrders: ["sale-orders"] as const,
+  saleOrderReports: ["sale-orders", "report"] as const,
   purchaseOrders: ["purchase-orders"] as const,
   customers: ["customers"] as const,
   suppliers: ["suppliers"] as const,
@@ -40,6 +42,7 @@ export const queryKeys = {
   profiles: ["profiles"] as const,
   myProfile: ["my-profile"] as const,
   stockStatus: ["stock-status"] as const,
+  salePriceSuggestions: ["sale-price-suggestions"] as const,
   inventorySummary: ["inventory-summary"] as const,
   demandPriority: ["demand-priority"] as const,
   ledger: ["ledger"] as const,
@@ -64,6 +67,7 @@ export async function invalidatePurchaseOrderInventoryEffects(invalidate: Return
     invalidate([...queryKeys.inventoryAllocationsRoot]),
     invalidate([...queryKeys.demandPriority]),
     invalidate([...queryKeys.stockStatus]),
+    invalidate([...queryKeys.salePriceSuggestions]),
     invalidate([...queryKeys.inventorySummary]),
     invalidate([...queryKeys.inventoryLots]),
     invalidate([...queryKeys.ledger]),
