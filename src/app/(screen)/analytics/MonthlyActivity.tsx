@@ -77,7 +77,7 @@ export default function MonthlyActivity({ month }: { month: string }) {
         <section aria-labelledby="top-customers-title" className="overflow-hidden rounded-lg border border-border bg-card">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-3">
             <h3 id="top-customers-title" className="text-lg font-semibold">Top spending customers</h3>
-            <p className="text-xs text-muted-foreground">Recorded payments on deals closed this period</p>
+            <p className="text-xs text-muted-foreground">Order value on deals completed this period</p>
           </div>
           {data.top_customers?.length ? (
             <div className="overflow-x-auto">
@@ -85,8 +85,8 @@ export default function MonthlyActivity({ month }: { month: string }) {
                 <thead className="border-y border-border bg-muted text-xs text-muted-foreground">
                   <tr>
                     <th scope="col" className="px-4 py-2 text-left font-medium">Customer</th>
-                    <th scope="col" className="hidden px-4 py-2 text-right font-medium @md/activity:table-cell">Orders with payments</th>
-                    <th scope="col" className="whitespace-nowrap px-4 py-2 text-right font-medium">Paid (AUD)</th>
+                    <th scope="col" className="hidden px-4 py-2 text-right font-medium @md/activity:table-cell">Orders</th>
+                    <th scope="col" className="whitespace-nowrap px-4 py-2 text-right font-medium">Revenue (AUD)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -96,20 +96,13 @@ export default function MonthlyActivity({ month }: { month: string }) {
                         <Link href={`/customers/${customer.customer_id}`} className="text-foreground underline-offset-4 hover:underline">{customer.name}</Link>
                       </th>
                       <td className="hidden px-4 py-3 text-right tabular-nums @md/activity:table-cell">{count.format(customer.orders)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums">{money.format(customer.amount_paid)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums">{money.format(customer.revenue)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          ) : <p className="px-4 pb-4 text-sm text-muted-foreground">No payments recorded for deals closed this period.</p>}
-          {data.orders_without_recorded_payment > 0 && (
-            <p className="border-t border-border bg-muted px-4 py-2.5 text-xs text-muted-foreground">
-              {count.format(data.orders_without_recorded_payment)} {data.orders_without_recorded_payment === 1
-                ? "closed order has no recorded payment amount."
-                : "closed orders have no recorded payment amount."}
-            </p>
-          )}
+          ) : <p className="px-4 pb-4 text-sm text-muted-foreground">No completed deals this period.</p>}
         </section>
       )}
     </section>

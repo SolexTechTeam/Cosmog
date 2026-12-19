@@ -192,7 +192,6 @@ function OrdersList({ data, view, page, setPage, onVerify }: {
                 <th scope="col" className={`whitespace-nowrap px-4 py-2.5 font-medium ${closed ? "hidden sm:table-cell" : ""}`}>{closed ? "Close date" : "Order date"}</th>
                 {closed ? <th scope="col" className="hidden px-4 py-2.5 font-medium md:table-cell">Assigned owner</th> : <>
                   <th scope="col" className="px-4 py-3 font-medium">Status</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Payment</th>
                 </>}
                 <th scope="col" className="whitespace-nowrap px-2 py-2.5 text-right font-medium sm:px-4">Total (AUD)</th>
                 {closed && <th scope="col" className="whitespace-nowrap px-2 py-2.5 text-right font-medium sm:px-4">Profit</th>}
@@ -213,7 +212,6 @@ function OrdersList({ data, view, page, setPage, onVerify }: {
                   </td>
                   {closed ? <td className="hidden px-4 py-2.5 md:table-cell">{order.owner_name}</td> : <>
                     <td className="whitespace-nowrap px-4 py-3"><StatusBadge status={order.status} /></td>
-                    <td className="whitespace-nowrap px-4 py-3"><StatusBadge status={order.payment_status} /></td>
                   </>}
                   <td className="whitespace-nowrap px-2 py-2.5 text-right tabular-nums sm:px-4">{order.order_total.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                   {closed && <td className="whitespace-nowrap px-2 py-2.5 text-right tabular-nums sm:px-4">{order.known_profit == null ? "—" : aud.format(order.known_profit)}</td>}
@@ -269,7 +267,7 @@ function VerifyCloseDateDialog({ order, onClose, onSaved }: {
   return (
     <Dialog
       title="Verify close date"
-      description={`Use the date when ${order.so_number} was both fully paid and completed. Check the payment and fulfilment records before saving.`}
+      description={`Use the date when ${order.so_number} was completed. Check the fulfilment records before saving.`}
       onClose={onClose}
       loading={saving}
       width={456}

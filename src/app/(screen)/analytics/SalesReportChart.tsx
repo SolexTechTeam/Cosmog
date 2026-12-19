@@ -9,7 +9,7 @@ export default function SalesReportChart({ view, report }: {
 }) {
   if (!report.chart?.length) return null;
 
-  const title = view === "open" ? "Open order value by payment status" : "Undated deal value by order age";
+  const title = view === "open" ? "Open order value by order status" : "Undated deal value by order age";
   const maximum = Math.max(1, ...report.chart.map((bar) => bar.order_total));
 
   return (

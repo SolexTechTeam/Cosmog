@@ -92,8 +92,7 @@ export interface SaleOrderActivity {
   units_shipped: number;
   average_order_size: number | null;
   average_sale: number | null;
-  orders_without_recorded_payment: number;
-  top_customers: { customer_id: string; name: string; orders: number; amount_paid: number }[];
+  top_customers: { customer_id: string; name: string; orders: number; revenue: number }[];
 }
 
 export interface SaleOrderReport {
