@@ -23,7 +23,7 @@ import PeriodBarChart from "./PeriodBarChart";
 const emptyOrders = {
   closed: "No closed deals in this period.",
   open: "No open orders.",
-  undated: "No deals are missing a close date.",
+  undated: "No completed orders are missing a close date.",
 } as const;
 
 const tabs = { overview: "Overview", closed: "Monthly Report", open: "Open Orders" } as const;
@@ -32,10 +32,25 @@ const viewOptions = (Object.keys(tabs) as AnalyticsTab[]).map((value) => ({ valu
 const aud = new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", currencyDisplay: "code" });
 const dateLabel = new Intl.DateTimeFormat("en-AU", { dateStyle: "medium", timeZone: "UTC" });
 
+function shiftMonth(month: string, delta: number) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const shifted = new Date(Date.UTC(year, monthNumber - 1 + delta, 1));
+  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+// A reporting period runs from the 16th to the 15th and is named by the month it starts in.
+function currentPeriodMonth(timeZone: string) {
+  const [year, month, day] = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" })
+    .format(new Date()).split("-").map(Number);
+  const startMonth = `${year}-${String(month).padStart(2, "0")}`;
+  return day < 16 ? shiftMonth(startMonth, -1) : startMonth;
+}
+
 export default function SalesAnalytics() {
   const [view, setView] = useState<AnalyticsTab>("overview");
   const [trendPeriods, setTrendPeriods] = useState("6");
   const [page, setPage] = useState(1);
+  const [month, setMonth] = useState("");
   const [showUndated, setShowUndated] = useState(false);
   const [undatedPage, setUndatedPage] = useState(1);
   const [verifyingOrder, setVerifyingOrder] = useState<SaleOrderReportRow | null>(null);
@@ -43,9 +58,10 @@ export default function SalesAnalytics() {
 
   const closed = view === "closed";
   const reportView = view === "open" ? "open" : "closed";
+  const selectedMonth = closed ? month : "";
   const { data, loading, error, refetch } = useApi(
-    [...queryKeys.saleOrderReports, reportView, "", String(page)],
-    () => AetherClient.getSaleOrderReport(reportView, page),
+    [...queryKeys.saleOrderReports, reportView, selectedMonth, String(page)],
+    () => AetherClient.getSaleOrderReport(reportView, page, selectedMonth || undefined),
     { staleTime: 0 },
   );
   const { data: undated, loading: loadingUndated, error: undatedError, refetch: refetchUndated } = useApi(
@@ -54,6 +70,12 @@ export default function SalesAnalytics() {
     { enabled: closed && showUndated, staleTime: 0 },
   );
   const { data: profile } = useApi([...queryKeys.myProfile], () => AetherClient.getMyProfile());
+  const viewMonth = selectedMonth || data?.period_start.slice(0, 7) || "";
+  const currentMonth = currentPeriodMonth(data?.time_zone ?? "Asia/Singapore");
+  function goToMonth(next: string) {
+    setMonth(next === currentMonth ? "" : next);
+    setPage(1);
+  }
   const periodDates = data && view !== "open"
     ? `${dateLabel.format(new Date(data.period_start))} – ${dateLabel.format(new Date(data.period_end))}`
     : null;
@@ -70,6 +92,20 @@ export default function SalesAnalytics() {
             options={viewOptions}
             onValueChange={(next) => { setView(next); setPage(1); }}
           />
+          {closed && (
+            <div role="group" aria-label="Reporting period" className="flex items-center gap-2">
+              <Button size="sm" variant="outline" aria-label="Previous period" disabled={!viewMonth} onClick={() => goToMonth(shiftMonth(viewMonth, -1))}>‹</Button>
+              <Input
+                type="month"
+                aria-label="Reporting period"
+                value={viewMonth}
+                max={currentMonth}
+                onChange={(event) => { if (event.target.value) goToMonth(event.target.value); }}
+                className="h-6 w-36 text-sm"
+              />
+              <Button size="sm" variant="outline" aria-label="Next period" disabled={!viewMonth || viewMonth >= currentMonth} onClick={() => goToMonth(shiftMonth(viewMonth, 1))}>›</Button>
+            </div>
+          )}
         </div>
       </header>
 
@@ -114,7 +150,7 @@ export default function SalesAnalytics() {
         {data && !error && closed && (
           <>
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <h2 className="text-xl font-semibold tracking-tight">Period summary</h2>
+              <h2 className="text-xl font-semibold tracking-tight">{month ? "Period summary" : "Current period summary"}</h2>
               <p className="text-sm tabular-nums text-muted-foreground">{periodDates}</p>
             </div>
             <ClosedSalesOverview report={data} />
@@ -125,7 +161,7 @@ export default function SalesAnalytics() {
             >
               <summary className="cursor-pointer px-4 py-3 text-sm font-medium sm:px-5">Orders missing a close date</summary>
               {showUndated && <div className="space-y-3 border-t border-gray-200 p-4">
-                <p className="text-sm text-gray-600">Verify a close date to include an order in its reporting period.</p>
+                <p className="text-sm text-gray-600">These completed orders have no recorded close date, so they are counted in the period of their order date. Verify a close date to move one to the period it was actually completed.</p>
                 {loadingUndated && <p role="status" className="text-sm text-gray-600">Loading orders…</p>}
                 {undatedError && <ErrorBlock message={undatedError} onRetry={() => { void refetchUndated(); }} />}
                 {undated && !undatedError && (
