@@ -19,6 +19,7 @@ import OrderStatusWidget from "@/components/common/orders/OrderStatusWidget";
 import SidebarCard from "@/components/common/orders/SidebarCard";
 import PaginatedTable from "@/components/common/PaginatedTable";
 import CreatePurchaseOrderDialog from "@/components/common/orders/CreatePurchaseOrderDialog";
+import EditSaleOrderItemsDialog from "@/components/common/orders/EditSaleOrderItemsDialog";
 import AllocationTab from "./AllocationTab";
 import MarginTab from "./MarginTab";
 import type { Profile, PurchaseOrder, SaleOrder } from "@/types";
@@ -52,6 +53,7 @@ export default function SaleOrderDetail({ saleOrderId }: SaleOrderDetailProps) {
   const [poSearch, setPoSearch] = useState("");
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [showCreatePo, setShowCreatePo] = useState(false);
+  const [editingItems, setEditingItems] = useState(false);
   const [editingAmountPaid, setEditingAmountPaid] = useState(false);
   const [amountPaidDraft, setAmountPaidDraft] = useState("");
   const [editingPaymentNotes, setEditingPaymentNotes] = useState(false);
@@ -222,6 +224,9 @@ export default function SaleOrderDetail({ saleOrderId }: SaleOrderDetailProps) {
             <div className="flex flex-wrap items-center justify-end gap-3">
               {activeTab === "items" && saleOrder.fulfillment_type !== "direct_to_customer" && (
                 <ConvertProductsButton initialOutputProductId={items.length === 1 ? items[0].product_id : undefined} />
+              )}
+              {activeTab === "items" && (
+                <button type="button" onClick={() => setEditingItems(true)} className="text-xs font-medium text-primary hover:underline">Edit items</button>
               )}
               <button type="button" onClick={startEditing} className="text-xs font-medium text-primary hover:underline">Edit order</button>
             </div>
@@ -514,6 +519,17 @@ export default function SaleOrderDetail({ saleOrderId }: SaleOrderDetailProps) {
           linkedSaleOrderId={saleOrder.id}
           initialFulfillmentType={saleOrder.fulfillment_type === "direct_to_customer" ? "direct_delivery" : undefined}
           lockFulfillmentType={saleOrder.fulfillment_type === "direct_to_customer"}
+        />
+      ) : editingItems ? (
+        <EditSaleOrderItemsDialog
+          saleOrder={saleOrder}
+          onClose={() => setEditingItems(false)}
+          onSaved={async () => {
+            await invalidatePurchaseOrderInventoryEffects(invalidate);
+            await invalidate([...queryKeys.margin(saleOrder.id)]);
+            refetch();
+            toast(`${saleOrder.so_number} items updated`);
+          }}
         />
       ) : undefined}
     />

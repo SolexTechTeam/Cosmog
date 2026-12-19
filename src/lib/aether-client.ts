@@ -385,6 +385,15 @@ export class AetherClient {
     return request("/api/sale-orders", { method: "POST", body: JSON.stringify(data), headers: idempotencyHeaders(idempotencyKey) });
   }
 
+  static replaceSaleOrderItems(saleOrderId: string, items: {
+    id?: string;
+    product_id: string;
+    quantity: number;
+    unit_price: number;
+  }[]): Promise<SaleOrder> {
+    return request(`/api/sale-orders/${saleOrderId}/items`, { method: "PUT", body: JSON.stringify({ items }) });
+  }
+
   static updateSaleOrder(id: string, data: Record<string, unknown>): Promise<SaleOrder> {
     return request(`/api/sale-orders/${id}`, { method: "PATCH", body: JSON.stringify(data) });
   }
