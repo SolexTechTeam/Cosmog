@@ -65,7 +65,8 @@ export default function SaleOrderDetail({ saleOrderId }: SaleOrderDetailProps) {
 
   const poLinks = saleOrder.po_links ?? [];
   const items = saleOrder.items ?? [];
-  const itemTotal = items.reduce((total, item) => total + item.quantity * item.unit_price, 0);
+  const itemTotal = items.filter((item) => item.status !== "cancelled")
+    .reduce((total, item) => total + item.quantity * item.unit_price, 0);
   const orderTotal = saleOrder.order_total;
   const balance = orderTotal - saleOrder.amount_paid;
   const activeProfiles = (profiles ?? []).filter((p) => p.is_active);
@@ -251,7 +252,9 @@ export default function SaleOrderDetail({ saleOrderId }: SaleOrderDetailProps) {
                       </td>
                       <td className="px-4 py-2.5 text-right tabular-nums">{item.quantity}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums">${fixed(item.unit_price)}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums font-medium">${fixed(item.quantity * item.unit_price)}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums font-medium">
+                        {item.status === "cancelled" ? "—" : `$${fixed(item.quantity * item.unit_price)}`}
+                      </td>
                       <td className="py-2.5 pr-4 pl-3 text-left">
                         <OrderLineStatus
                           kind="sale"

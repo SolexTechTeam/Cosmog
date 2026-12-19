@@ -32,6 +32,7 @@ export function useInvalidate() {
 
 export const queryKeys = {
   saleOrders: ["sale-orders"] as const,
+  saleOrderReports: ["sale-orders", "report"] as const,
   purchaseOrders: ["purchase-orders"] as const,
   customers: ["customers"] as const,
   suppliers: ["suppliers"] as const,

@@ -12,6 +12,7 @@ import {
   Package,
   History,
   ShoppingCart,
+  ChartNoAxesColumn,
   Truck,
   Flame,
   Users,
@@ -39,6 +40,7 @@ const iconSize = 18;
 
 const navItems: NavItem[] = [
   { label: "Home", href: "/home", icon: <Home size={iconSize} /> },
+  { label: "Analytics", href: "/analytics", icon: <ChartNoAxesColumn size={iconSize} /> },
   {
     label: "Inventory",
     children: [

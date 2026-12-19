@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
+import { useOrderRequestKey } from "@/hooks/useOrderRequestKey";
 import { FileText } from "lucide-react";
 import { AetherClient } from "@/lib/aether-client";
 import { cleanCustomerAddress, formatCustomerAddress } from "@/lib/customer-address";
@@ -99,6 +100,7 @@ export default function CreateSaleOrderDialog({ onClose, onCreated, initialItems
   const [creatingCustomer, setCreatingCustomer] = useState(false);
   const [creatingProduct, setCreatingProduct] = useState(false);
   const [saving, setSaving] = useState(false);
+  const requestKeyFor = useOrderRequestKey();
   const [error, setError] = useState<string | null>(null);
   const [createdOrder, setCreatedOrder] = useState<CreatedOrderInfo | null>(null);
   const [showCreatePo, setShowCreatePo] = useState(false);
@@ -330,7 +332,7 @@ export default function CreateSaleOrderDialog({ onClose, onCreated, initialItems
     try {
       setSaving(true);
       setError(null);
-      const created = await AetherClient.createSaleOrder({
+      const order = {
         customer_id: customerId,
         order_date: orderDate,
         fulfillment_type: fulfillmentType,
@@ -344,7 +346,8 @@ export default function CreateSaleOrderDialog({ onClose, onCreated, initialItems
         ...(paymentNotes.trim() ? { payment_notes: paymentNotes.trim() } : {}),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
         items: normalizedLines,
-      });
+      };
+      const created = await AetherClient.createSaleOrder(order, requestKeyFor(order));
       onCreated();
       setCreatedOrder({
         id: created.id,

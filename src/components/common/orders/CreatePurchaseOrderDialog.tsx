@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useOrderRequestKey } from "@/hooks/useOrderRequestKey";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, LoaderCircle } from "lucide-react";
 import { AetherClient, AetherRequestError } from "@/lib/aether-client";
@@ -83,6 +84,7 @@ export default function CreatePurchaseOrderDialog({
   const [createdOrder, setCreatedOrder] = useState<CreatedPOInfo | null>(null);
   const [showCreateSo, setShowCreateSo] = useState(false);
   const [parentNotified, setParentNotified] = useState(false);
+  const requestKeyFor = useOrderRequestKey();
 
   const suppliers = fetchedSuppliers ?? [];
   const products = useMemo(() => fetchedProducts ?? [], [fetchedProducts]);
@@ -228,20 +230,22 @@ export default function CreatePurchaseOrderDialog({
       quantity_ordered: Number(line.quantity_ordered),
       unit_cost: Number(line.unit_cost),
       shipping_cost: Number(line.shipping_cost),
+      gst_percent: Number(line.gst_percent),
     }));
 
     try {
       setSaving(true);
       setError(null);
-      const purchaseOrder = await AetherClient.createPurchaseOrder({
+      const order = {
         supplier_id: supplierId,
         fulfillment_type: fulfillmentType,
         order_date: orderDate,
         ...(notes.trim() ? { notes: notes.trim() } : {}),
         source_currency: "SGD",
-        expected_fx_rate: fxRate,
         items: normalizedLines,
-      });
+      };
+      // A refreshed FX quote must not change the key, or a retry could create a second PO.
+      const purchaseOrder = await AetherClient.createPurchaseOrder({ ...order, expected_fx_rate: fxRate }, requestKeyFor(order));
 
       setCreatedOrder({
         id: purchaseOrder.id,

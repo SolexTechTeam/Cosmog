@@ -59,6 +59,77 @@ export interface DashboardNote {
   updated_at: string;
 }
 
+export type SaleOrderReportView = "closed" | "open" | "undated";
+
+export interface SaleOrderReportRow {
+  id: string;
+  so_number: string;
+  customer_name: string;
+  order_date: string;
+  closed_at: string | null;
+  status: SaleOrder["status"];
+  payment_status: SaleOrder["payment_status"];
+  order_total: number;
+  owner_name: string;
+  known_profit: number | null;
+}
+
+export interface SaleOrderProductMetric {
+  product_id: string;
+  product_name: string;
+  category: string;
+  revenue: number;
+  known_profit: number | null;
+}
+
+export interface SaleOrderActivity {
+  orders_opened: number;
+  opened_orders_closed: number;
+  purchase_orders_placed: number;
+  purchase_orders_received: number;
+  purchase_order_value: number;
+  units_received: number;
+  units_shipped: number;
+  average_order_size: number | null;
+  average_sale: number | null;
+  orders_without_recorded_payment: number;
+  top_customers: { customer_id: string; name: string; orders: number; amount_paid: number }[];
+}
+
+export interface SaleOrderReport {
+  period_start: string;
+  period_end: string;
+  time_zone: string;
+  order_count: number;
+  order_total: number;
+  page_size: number;
+  chart: Array<{
+    key: string;
+    order_count: number;
+    order_total: number;
+    known_profit: number | null;
+    known_item_revenue: number | null;
+    known_item_cost: number | null;
+    pending_cost_orders: number;
+  }>;
+  metrics: {
+    known_item_revenue: number | null;
+    known_item_cost: number | null;
+    known_profit: number | null;
+    pending_cost_orders: number;
+  };
+  owners: Array<{
+    owner_id: string | null;
+    owner_name: string;
+    order_count: number;
+    order_total: number;
+    known_profit: number | null;
+  }>;
+  top_products_by_revenue: SaleOrderProductMetric[];
+  top_products_by_profit: SaleOrderProductMetric[];
+  orders: SaleOrderReportRow[];
+}
+
 export interface PurchaseOrder {
   id: string;
   po_number: string;
